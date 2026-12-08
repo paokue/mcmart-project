@@ -1,0 +1,65 @@
+@import "@talad/ui/globals.css";
+
+/* Admin console brand on top of the shared (neutral) design system: MC Mart green (fonts come from @talad/ui). */
+:root {
+  --primary: oklch(0.52 0.13 145);
+  --primary-foreground: oklch(0.99 0 0);
+  --ring: oklch(0.52 0.13 145);
+  --sidebar-primary: oklch(0.52 0.13 145);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --brand-soft: oklch(0.96 0.03 145);
+  /* Sidebar on the brand green (a shade deeper, so white text reads well), the active item white — as in Seller Center. */
+  --sidebar: oklch(0.46 0.12 145);
+  --sidebar-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(1 0 0 / 12%);
+  --sidebar-accent-foreground: oklch(0.99 0 0);
+  --sidebar-border: oklch(1 0 0 / 14%);
+  --sidebar-ring: oklch(1 0 0 / 50%);
+  /* Chart series colour; validated per mode (dataviz lightness band + contrast on the card surface). */
+  --chart-series: oklch(0.52 0.13 145);
+}
+
+.dark {
+  --primary: oklch(0.68 0.15 145);
+  --primary-foreground: oklch(0.18 0.02 145);
+  --ring: oklch(0.68 0.15 145);
+  --sidebar-primary: oklch(0.68 0.15 145);
+  --sidebar-primary-foreground: oklch(0.18 0.02 145);
+  --brand-soft: oklch(0.3 0.05 145);
+  --sidebar: oklch(0.3 0.07 145);
+  --sidebar-foreground: oklch(0.97 0.01 145);
+  --sidebar-accent: oklch(1 0 0 / 10%);
+  --sidebar-accent-foreground: oklch(0.99 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(1 0 0 / 40%);
+  --chart-series: oklch(0.62 0.15 145);
+}
+
+@theme inline {
+  --color-brand-soft: var(--brand-soft);
+  --color-chart-series: var(--chart-series);
+}
+
+/* Page body in the rich text editor (and its preview): readable headings, lists, quotes, links. */
+.rich-text { line-height: 1.7; }
+.rich-text > * + * { margin-top: 0.75em; }
+.rich-text h2 { font-size: 1.25rem; font-weight: 700; margin-top: 1.25em; }
+.rich-text h3 { font-size: 1.05rem; font-weight: 600; margin-top: 1em; }
+.rich-text ul { list-style: disc; padding-left: 1.5rem; }
+.rich-text ol { list-style: decimal; padding-left: 1.5rem; }
+.rich-text li > p { margin: 0; }
+.rich-text blockquote { border-left: 3px solid var(--primary); padding-left: 0.875rem; color: var(--muted-foreground); }
+.rich-text a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.rich-text hr { border-color: var(--border); margin: 1.25em 0; }
+.rich-text code { background: var(--muted); border-radius: 0.25rem; padding: 0.1em 0.35em; font-size: 0.9em; }
+.rich-text p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--muted-foreground); float: left; height: 0; pointer-events: none; }
+
+/* MC Superstore stickers: one 100 × 150 mm label per order, printed on their own. */
+.label-sheet { display: none; }
+@page label { size: 100mm 150mm; margin: 0; }
+@media print {
+  body.printing-labels > :not(.label-sheet) { display: none !important; }
+  body.printing-labels .label-sheet { display: block; }
+  .label-sheet .label { page: label; break-after: page; width: 100mm; min-height: 150mm; padding: 4mm; box-sizing: border-box; color: #000; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .label-sheet .label:last-child { break-after: auto; }
+}

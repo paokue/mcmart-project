@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+:root {
+  /* Measured by <HeaderHeightVar>; this is the phone header without search until then. */
+  --header-h: 4rem;
+  /* Space taken by the phone tab bar (<BottomNav>); 0 where it isn't shown. */
+  --bottom-nav-h: 0px;
+  --background: #f3f4f6; /* page */
+  --foreground: #1f2937;
+  --card: #ffffff;
+  --muted: #f3f4f6;
+  --muted-foreground: #6b7280;
+  --border: #e5e7eb;
+  --primary: #2e7d32; /* brand green */
+  --primary-foreground: #ffffff;
+  --primary-soft: #edf7ee;
+  --sale: #d6332a; /* prices & discounts stay red */
+  /* Storefront is light-only: keep native controls/scrollbars light even in OS dark mode */
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-sale: var(--sale);
+  /* Noto Sans Lao Looped for both Lao and English */
+  --font-sans: var(--font-main), sans-serif;
+}
+
+@media (width < 48rem) {
+  :root:has([data-bottom-nav]) {
+    --bottom-nav-h: calc(4rem + env(safe-area-inset-bottom));
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+/* Photo search: the line sweeping over the photo while matching */
+@keyframes scan-line {
+  from {
+    top: 10%;
+  }
+  to {
+    top: 90%;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* Horizontal scrollers (category bar) without a visible scrollbar */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* CMS pages (About, Terms…): HTML from the admin editor. */
+.cms-body { line-height: 1.75; color: var(--muted-foreground); }
+.cms-body > * + * { margin-top: 0.85em; }
+.cms-body h2 { margin-top: 1.4em; font-size: 1.2rem; font-weight: 700; color: var(--foreground); }
+.cms-body h3 { margin-top: 1.1em; font-size: 1.05rem; font-weight: 600; color: var(--foreground); }
+.cms-body strong, .cms-body b { color: var(--foreground); font-weight: 600; }
+.cms-body ul { list-style: disc; padding-left: 1.5rem; }
+.cms-body ol { list-style: decimal; padding-left: 1.5rem; }
+.cms-body li + li { margin-top: 0.25em; }
+.cms-body li > p { margin: 0; }
+.cms-body blockquote { border-left: 3px solid var(--primary); padding-left: 1rem; font-style: italic; }
+.cms-body a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.cms-body hr { border-color: var(--border); margin: 1.5em 0; }

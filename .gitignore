@@ -1,0 +1,31 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# builds
+dist/
+build/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+coverage/
+
+# expo / native
+.expo/
+ios/
+android/
+
+# env
+.env
+.env*.local
+# Production settings and secrets: kept on the server only, never committed
+.env.production
+.env.*.production
+.env.prod
+!.env.example
+
+# logs & os
+*.log
+.DS_Store
+.idea/

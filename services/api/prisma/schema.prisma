@@ -1,0 +1,1571 @@
+// MC Mart — marketplace data model (MVP / Phase 1).
+// Section references (§) point to marketplace-project-scope.md.
+// Enum values must stay in sync with @talad/shared.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum ActorType {
+  ADMIN
+  SHOP
+  CUSTOMER
+}
+
+enum TwoFactorMethod {
+  NONE
+  TOTP
+  SMS
+}
+
+enum ShopStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum KycDocumentType {
+  BUSINESS_LICENSE
+  NATIONAL_ID
+  /// The owner holding their ID card or passport (required with NATIONAL_ID).
+  ID_SELFIE
+  /// No longer asked for; older uploads were moved to OTHER.
+  TAX_CERTIFICATE
+  OTHER
+}
+
+enum ProductStatus {
+  DRAFT
+  PENDING
+  PUBLISHED
+  REJECTED
+}
+
+enum GuaranteeUnit {
+  DAY
+  MONTH
+  YEAR
+}
+
+enum DepositType {
+  AMOUNT
+  PERCENT
+}
+
+/// PENDING: slip sent, the shop checks it. RETURN_DUE: the order fell through and the shop owes it back.
+/// KEPT: the customer didn't collect the order, so the shop keeps it.
+enum DepositStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  RETURN_DUE
+  RETURNED
+  KEPT
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PACKED
+  SHIPPED
+  DELIVERED
+  COMPLETED
+  CANCELLED
+  RETURN_REQUESTED
+}
+
+enum PaymentMethod {
+  COD
+  BANK_TRANSFER
+  BCEL_ONE
+  LAPNET
+  U_MONEY
+  CARD
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  EXPIRED
+}
+
+/// MC Mart's check of a customer's transfer slip.
+enum SlipStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+enum PointTransactionType {
+  EARN
+  REDEEM
+  EXPIRE
+  ADJUST
+}
+
+enum ReviewTarget {
+  PRODUCT
+  SHOP
+}
+
+enum DisputeStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED_REFUND
+  RESOLVED_REJECTED
+}
+
+enum PayoutStatus {
+  SCHEDULED
+  PROCESSING
+  PAID
+  FAILED
+}
+
+/// A shop's transfer of its COD commission to MC Mart, waiting for / after an admin's check.
+enum CodTransferStatus {
+  SUBMITTED
+  CONFIRMED
+  REJECTED
+}
+
+// ─── Identity & access (§2.1, §3.1, §4.1) ───────────────────────────────────
+
+model AdminUser {
+  id                String          @id @default(uuid(7))
+  email             String          @unique
+  name              String
+  passwordHash      String
+  roleId            String
+  /// When set, `permissions` replaces the role's for this admin (see effectivePermissions in @talad/shared).
+  customPermissions Boolean         @default(false)
+  permissions       String[]        @default([])
+  twoFactorMethod   TwoFactorMethod @default(NONE)
+  totpSecret        String?
+  isActive          Boolean         @default(true)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  auditLogs     AuditLog[]
+  notifications Notification[]
+  broadcasts    Broadcast[]
+
+  role AdminRole @relation(fields: [roleId], references: [id])
+
+  @@index([roleId])
+}
+
+/// A named set of admin permissions (§2.1 RBAC). Built-in roles have a `key`; Super Admin
+/// (`isSuper`) has every permission and can't be edited or deleted.
+model AdminRole {
+  id          String   @id @default(uuid(7))
+  key         String?  @unique
+  name        String   @unique
+  description String?
+  permissions String[] @default([])
+  isSuper     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  admins AdminUser[]
+}
+
+/// Login sessions for every actor type — also powers device history (§3.1).
+/// `refreshTokenHash` holds the SHA-256 of the opaque session token handed to the client.
+model Session {
+  id               String    @id @default(uuid(7))
+  actorType        ActorType
+  actorId          String
+  refreshTokenHash String    @unique
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([actorType, actorId])
+}
+
+/// Short-lived codes for password reset and SMS/email OTP.
+model OneTimeCode {
+  id         String    @id @default(uuid(7))
+  actorType  ActorType
+  actorId    String
+  purpose    String // e.g. "password_reset", "login_2fa", "phone_verify"
+  codeHash   String
+  /// Failed verification attempts; the code is burned after too many.
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([actorType, actorId, purpose])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid(7))
+  adminId    String?
+  action     String // e.g. "shop.approve"
+  entityType String
+  entityId   String
+  changes    Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  admin AdminUser? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+// ─── Shops (§2.3, §3.2) ─────────────────────────────────────────────────────
+
+/// A shop belongs to a platform account (Customer). The owner signs in with that
+/// account — the same login they buy with — so shops hold no credentials of their own.
+model Shop {
+  id                          String     @id @default(uuid(7))
+  slug                        String     @unique
+  /// Owning account; one shop per account for now (staff sub-accounts are Phase 2).
+  ownerId                     String?    @unique
+  name                        String
+  ownerName                   String
+  /// Business contact details shown to the platform (not used to sign in).
+  /// Optional; unique when given (several shops may have none).
+  email                       String?    @unique
+  phone                       String     @unique
+  status                      ShopStatus @default(PENDING)
+  rejectionReason             String?
+  logoUrl                     String?
+  coverUrl                    String?
+  description                 String?
+  address                     String?
+  latitude                    Decimal?   @db.Decimal(9, 6)
+  longitude                   Decimal?   @db.Decimal(9, 6)
+  businessHours               Json?
+  socialLinks                 Json?
+  /// Overrides the platform default when set (§2.3): a percent, or a fixed kip amount per unit sold.
+  commissionRate              Decimal?   @db.Decimal(5, 2)
+  commissionFixed             Decimal?   @db.Decimal(14, 2)
+  /// Order deadline policy (§3.6), in hours.
+  paymentWindowHrs            Int        @default(24)
+  autoConfirmHrs              Int        @default(168)
+  /// Manual payments (§6): customers transfer to this account / QR and upload a slip.
+  paymentQrKey                String? // private storage key of the shop's LAO QR image
+  paymentBankCode             String?
+  paymentAccountName          String?
+  paymentAccountNumber        String?
+  /// Cash on delivery: each shop opts in after accepting the COD terms (MC Mart takes no
+  /// part in collecting the cash and is not responsible for COD losses).
+  codEnabled                  Boolean    @default(false)
+  /// When the owner last accepted those terms (required to turn COD on).
+  codTermsAcceptedAt          DateTime?
+  /// The shop's own urgent delivery: { enabled, eta, zones: [{ province, districts[], fee }] } (@talad/shared UrgentDelivery).
+  urgentDelivery              Json?
+  /// Customers may choose to collect their order at the shop (at `address`), free of delivery.
+  pickupEnabled               Boolean    @default(false)
+  /// MC Superstore: MC Mart's own fresh-food shop, run from the admin console (no Seller Center).
+  /// Its own checkout (online payment only, minimum order, delivery day and time slot).
+  isSuperstore                Boolean    @default(false)
+  /// Couriers the shop doesn't ship with (DeliveryProvider ids). Empty = every active courier,
+  /// so couriers added later are on until the shop turns them off.
+  disabledDeliveryProviderIds String[]   @default([])
+  ratingAvg                   Decimal    @default(0) @db.Decimal(3, 2)
+  ratingCount                 Int        @default(0)
+  /// Customers following the shop (denormalized from ShopFollow).
+  followerCount               Int        @default(0)
+  verifiedAt                  DateTime?
+  createdAt                   DateTime   @default(now())
+  updatedAt                   DateTime   @updatedAt
+
+  owner              Customer?           @relation("ShopOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  kycDocuments       ShopKycDocument[]
+  followers          ShopFollow[]
+  products           Product[]
+  orders             ShopOrder[]
+  coupons            Coupon[]
+  flashSales         FlashSale[]
+  payouts            Payout[]
+  codTransfers       CodTransfer[]
+  customerNotes      ShopCustomerNote[]
+  /// Private conversations with customers (Seller Center → Messages).
+  conversations      ShopConversation[]
+  pushSubscriptions  PushSubscription[]
+  /// Questions and answers the shop's chat bot replies with (Seller Center → Chat Bot).
+  faqs               ShopFaq[]
+  chatOrders         ChatOrder[]
+  commissionRequests CommissionRequest[]
+}
+
+model ShopKycDocument {
+  id         String          @id @default(uuid(7))
+  shopId     String
+  type       KycDocumentType
+  fileKey    String
+  reviewedAt DateTime?
+  createdAt  DateTime        @default(now())
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+}
+
+model ShopCustomerNote {
+  id          String   @id @default(uuid(7))
+  shopId      String
+  customerId  String
+  note        String?
+  blacklisted Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+
+  shop     Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, customerId])
+}
+
+model Payout {
+  id               String       @id @default(uuid(7))
+  shopId           String
+  periodStart      DateTime
+  periodEnd        DateTime
+  grossAmount      Decimal      @db.Decimal(14, 2)
+  commissionAmount Decimal      @db.Decimal(14, 2)
+  refundAmount     Decimal      @default(0) @db.Decimal(14, 2)
+  netAmount        Decimal      @db.Decimal(14, 2)
+  status           PayoutStatus @default(SCHEDULED)
+  paidAt           DateTime?
+  reference        String?
+  /// Photo of MC Mart's transfer slip (private storage key), shown to admins and the shop.
+  slipKey          String?
+  createdAt        DateTime     @default(now())
+
+  shop   Shop        @relation(fields: [shopId], references: [id])
+  orders ShopOrder[]
+
+  @@index([shopId, periodStart])
+}
+
+/// The shop's slip for the COD commission it transferred to MC Mart for one month (§6).
+model CodTransfer {
+  id           String            @id @default(uuid(7))
+  shopId       String
+  /// `YYYY-MM` (Laos time) the transfer is for.
+  month        String
+  amount       Decimal           @db.Decimal(14, 2)
+  /// Photo of the shop's transfer slip (private storage key), shown to admins and the shop.
+  slipKey      String
+  note         String?
+  status       CodTransferStatus @default(SUBMITTED)
+  rejectReason String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime          @default(now())
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, month])
+  @@index([status, createdAt])
+}
+
+// ─── Customers (§4.1, §4.2) ─────────────────────────────────────────────────
+
+/// A platform account: everyone buys with it, and it may also own a shop.
+model Customer {
+  id                 String          @id @default(uuid(7))
+  email              String?         @unique
+  phone              String?         @unique
+  name               String
+  passwordHash       String?
+  phoneVerifiedAt    DateTime?
+  /// Subject ids from social sign-in providers.
+  googleId           String?         @unique
+  appleId            String?         @unique
+  avatarUrl          String?
+  locale             String          @default("lo")
+  /// Promotions and MC Mart news by push / SMS (orders and chats always come).
+  promoNotifications Boolean         @default(true)
+  twoFactorMethod    TwoFactorMethod @default(NONE)
+  totpSecret         String?
+  pointsBalance      Int             @default(0)
+  isActive           Boolean         @default(true)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  /// The shop this account owns, if any — owners still shop as customers.
+  shop              Shop?                 @relation("ShopOwner")
+  addresses         Address[]
+  bankAccounts      CustomerBankAccount[]
+  cartItems         CartItem[]
+  orders            Order[]
+  wishlist          WishlistItem[]
+  /// Shops this customer follows.
+  follows           ShopFollow[]
+  /// Other customers this one follows (for their feed videos), and who follows this one.
+  following         CustomerFollow[]      @relation("CustomerFollowing")
+  followers         CustomerFollow[]      @relation("CustomerFollowers")
+  /// Videos the customer posted to the feed, and the posts they liked.
+  feedPosts         FeedPost[]
+  feedPostLikes     FeedPostLike[]
+  reviews           Review[]
+  points            PointTransaction[]
+  redemptions       CouponRedemption[]
+  shopNotes         ShopCustomerNote[]
+  notifications     Notification[]
+  pushDevices       PushDevice[]
+  /// Market Chat (the shopping assistant) history — private to this account.
+  assistantMessages AssistantMessage[]
+  /// Private conversations with shops.
+  shopConversations ShopConversation[]
+  chatOrders        ChatOrder[]
+  videoComments     VideoComment[]
+  pushSubscriptions PushSubscription[]
+  superstoreSubscriptions SuperstoreSubscription[]
+}
+
+model Address {
+  id            String   @id @default(uuid(7))
+  customerId    String
+  label         String? // HOME | WORK | OTHER
+  recipientName String
+  phone         String
+  province      String // ISO 3166-2:LA code, e.g. "VT"
+  district      String
+  village       String?
+  line          String
+  latitude      Decimal? @db.Decimal(9, 6)
+  longitude     Decimal? @db.Decimal(9, 6)
+  isDefault     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+/// Where refunds are paid out (§2.10, §4.5).
+model CustomerBankAccount {
+  id            String   @id @default(uuid(7))
+  customerId    String
+  bankCode      String // key of LAO_BANKS in @talad/shared
+  accountName   String
+  accountNumber String
+  /// Private storage key of the customer's payment QR image (optional).
+  qrImageKey    String?
+  isDefault     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+// ─── Catalog (§2.5, §2.6, §3.3) ─────────────────────────────────────────────
+
+model Category {
+  id              String   @id @default(uuid(7))
+  parentId        String?
+  slug            String   @unique
+  /// Localized names: { "lo": "...", "en": "..." }
+  name            Json
+  iconUrl         String?
+  imageUrl        String?
+  sortOrder       Int      @default(0)
+  isActive        Boolean  @default(true)
+  /// For products in this category; wins over the shop's own (§2.3). Percent, or kip per unit.
+  commissionRate  Decimal? @db.Decimal(5, 2)
+  commissionFixed Decimal? @db.Decimal(14, 2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@index([parentId])
+}
+
+/// A product brand (Samsung, Apple…), shared by every shop. Shops type it on a product; the API
+/// reuses the brand whose `key` matches (case and spaces ignored) or creates it. Customers
+/// filter a category's products by it.
+model Brand {
+  id        String   @id @default(uuid(7))
+  /// The name as first entered, e.g. "Samsung".
+  name      String
+  /// For matching: lowercased, single-spaced name ("samsung").
+  key       String   @unique
+  /// For URLs (?brand=samsung); Lao-only names get "brand-<id part>".
+  slug      String   @unique
+  createdAt DateTime @default(now())
+
+  products Product[]
+}
+
+model Unit {
+  id        String   @id @default(uuid(7))
+  code      String   @unique // kg, pcs, box, l
+  /// Localized names: { "lo": "...", "en": "..." }
+  name      Json
+  createdAt DateTime @default(now())
+
+  products Product[]
+}
+
+model Product {
+  id                String         @id @default(uuid(7))
+  shopId            String
+  categoryId        String
+  unitId            String
+  /// Optional brand (filters: category → brand).
+  brandId           String?
+  slug              String
+  sku               String
+  name              String
+  description       String?
+  price             Decimal        @db.Decimal(14, 2)
+  compareAtPrice    Decimal?       @db.Decimal(14, 2)
+  /// Bulk pricing: [{ minQuantity: 10, price: 100000 }, …] in quantity order, each cheaper (PriceTier
+  /// in @talad/shared). Units of every option count together; null = one price for any quantity.
+  priceTiers        Json?
+  /// The guarantee the shop gives, as entered (customers get double, GUARANTEE_RULES); null = none.
+  guaranteeDuration Int?
+  guaranteeUnit     GuaranteeUnit?
+  guaranteeTerms    String?
+  /// Deposit asked for with cash on delivery: an amount per unit, or a percent of the price.
+  depositType       DepositType?
+  depositValue      Decimal?       @db.Decimal(14, 2)
+  stock             Int            @default(0)
+  lowStockThreshold Int            @default(5)
+  /// The options variants differ by, in the seller's order: [{ name: "Colour", values: ["Red", "Blue"] }, …].
+  /// Kept here because variant `attributes` (jsonb) don't keep key or value order.
+  options           Json?
+  status            ProductStatus  @default(DRAFT)
+  rejectionReason   String?
+  /// The single short product video (§2.5); transcoded asset key.
+  videoKey          String?
+  /// Hidden by MC Mart (moderation): customers no longer see it. A new video clears this.
+  videoHidden       Boolean        @default(false)
+  videoHiddenReason String?
+  videoHiddenAt     DateTime?
+  isPinned          Boolean        @default(false)
+  soldCount         Int            @default(0)
+  viewCount         Int            @default(0)
+  /// Feed video engagement (§2.5). Favorites are `wishlistBy` (§4.7); counters are denormalized for the feed.
+  videoViewCount    Int            @default(0)
+  videoShareCount   Int            @default(0)
+  videoCommentCount Int            @default(0)
+  ratingAvg         Decimal        @default(0) @db.Decimal(3, 2)
+  ratingCount       Int            @default(0)
+  publishedAt       DateTime?
+  /// The product's own commission, set when an admin approves the shop's request; wins over
+  /// its category and shop. Percent, or kip per unit.
+  commissionRate    Decimal?       @db.Decimal(5, 2)
+  commissionFixed   Decimal?       @db.Decimal(14, 2)
+  /// Superstore: priced per unit of weight and weighed when packed; less than ordered is refunded as points.
+  soldByWeight      Boolean        @default(false)
+  /// Superstore: meat, fish, frozen: packed last and delivered first.
+  keepCold          Boolean        @default(false)
+  /// Superstore group price: [{ minQuantity, price }] unlocked when everyone's orders for one
+  /// delivery day reach `minQuantity`; the difference is refunded as points after the cut-off.
+  groupTiers        Json?
+  /// Superstore: loyalty points per unit bought, given when the customer confirms they received it.
+  rewardPoints      Int            @default(0)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  shop               Shop                @relation(fields: [shopId], references: [id])
+  category           Category            @relation(fields: [categoryId], references: [id])
+  unit               Unit                @relation(fields: [unitId], references: [id])
+  brand              Brand?              @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  images             ProductImage[]
+  variants           ProductVariant[]
+  cartItems          CartItem[]
+  orderItems         OrderItem[]
+  wishlistBy         WishlistItem[]
+  flashSales         FlashSaleItem[]
+  videoComments      VideoComment[]
+  commissionRequests CommissionRequest[]
+
+  @@unique([shopId, sku])
+  @@unique([shopId, slug])
+  @@index([shopId, status])
+  @@index([categoryId, status])
+  @@index([brandId, status])
+  @@index([status, publishedAt])
+}
+
+model ProductImage {
+  id             String    @id @default(uuid(7))
+  productId      String
+  key            String
+  sortOrder      Int       @default(0)
+  /// L2-normalized CLIP image embedding for photo search (modules/catalog/image-search).
+  embedding      Float[]   @default([])
+  /// Model id that produced `embedding`; null = not indexed yet, "failed:<model>" = couldn't read the image.
+  embeddingModel String?
+  embeddedAt     DateTime?
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@index([embeddingModel])
+}
+
+model ProductVariant {
+  id         String   @id @default(uuid(7))
+  productId  String
+  sku        String
+  /// e.g. { "size": "L", "color": "Red" }
+  attributes Json
+  price      Decimal? @db.Decimal(14, 2)
+  stock      Int      @default(0)
+
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@unique([productId, sku])
+}
+
+// ─── Cart & orders (§4.4, §4.5, §3.6) ───────────────────────────────────────
+
+model CartItem {
+  id         String   @id @default(uuid(7))
+  customerId String
+  productId  String
+  variantId  String?
+  quantity   Int
+  /// Superstore: a note for the packer ("not too ripe", "cut the fish").
+  note       String?
+  /// Superstore: sold out at the market → a similar item (true) or a refund in points (false).
+  substitute Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  customer Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product  Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant  ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, productId, variantId])
+}
+
+/// A checkout. Split into one ShopOrder per shop, since each shop fulfils independently (§4.4).
+model Order {
+  id              String   @id @default(uuid(7))
+  number          String   @unique
+  customerId      String
+  shippingAddress Json // snapshot of Address at checkout
+  subtotal        Decimal  @db.Decimal(14, 2)
+  discountTotal   Decimal  @default(0) @db.Decimal(14, 2)
+  shippingTotal   Decimal  @default(0) @db.Decimal(14, 2)
+  pointsRedeemed  Int      @default(0)
+  grandTotal      Decimal  @db.Decimal(14, 2)
+  currency        String   @default("LAK")
+  /// Optional instructions from the customer (colour, size, delivery notes…).
+  note            String?
+  createdAt       DateTime @default(now())
+
+  customer   Customer      @relation(fields: [customerId], references: [id])
+  shopOrders ShopOrder[]
+  payments   Payment[]
+  slips      PaymentSlip[]
+
+  @@index([customerId, createdAt])
+}
+
+/// A transfer slip for a whole order (all its shops), paid into MC Mart's account. An admin
+/// approves (the shops then get the order, paid) or rejects (the customer sends new ones).
+model PaymentSlip {
+  id           String     @id @default(uuid(7))
+  orderId      String
+  /// Private storage key (customer payments folder).
+  key          String
+  status       SlipStatus @default(PENDING)
+  /// Why it was rejected, shown to the customer.
+  rejectReason String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime   @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, status])
+  @@index([status, createdAt])
+}
+
+model ShopOrder {
+  id                  String         @id @default(uuid(7))
+  number              String         @unique
+  orderId             String
+  shopId              String
+  status              OrderStatus    @default(PENDING)
+  subtotal            Decimal        @db.Decimal(14, 2)
+  discountTotal       Decimal        @default(0) @db.Decimal(14, 2)
+  /// The part of `discountTotal` MC Mart funds (platform coupons, loyalty points): paid back to the shop.
+  platformDiscount    Decimal        @default(0) @db.Decimal(14, 2)
+  /// Loyalty points the customer spent on this shop order (their value is in `platformDiscount`).
+  /// Returned to the customer, and set back to 0, if the order is cancelled.
+  pointsRedeemed      Int            @default(0)
+  /// Loyalty points the customer earned by confirming receipt; taken back if it is returned.
+  pointsEarned        Int            @default(0)
+  /// The amount loyalty points are earned on: goods not on promotion, 0 with a coupon. Fixed at
+  /// checkout, as prices and sales change later. Null on older orders, which earn on `total`.
+  pointsBase          Decimal?       @db.Decimal(14, 2)
+  /// Paid to the shop before the order goes ahead (cash on delivery); the rest is collected on delivery.
+  depositAmount       Decimal        @default(0) @db.Decimal(14, 2)
+  depositStatus       DepositStatus?
+  depositSlipKey      String?
+  depositRejectReason String?
+  /// The order cancels if the deposit is still unconfirmed by then.
+  depositDueAt        DateTime?
+  shippingFee         Decimal        @default(0) @db.Decimal(14, 2)
+  commissionAmount    Decimal        @default(0) @db.Decimal(14, 2)
+  total               Decimal        @db.Decimal(14, 2)
+  deliveryProviderId  String?
+  trackingNumber      String?
+  /// Photo of the courier's bill the shop uploads when shipping (private storage key).
+  shippingBillKey     String?
+  /// The customer said the bill is wrong; cleared when the shop uploads a new one.
+  billIssueAt         DateTime?
+  /// Delivered by the shop itself as urgent delivery (its fee is `shippingFee`).
+  urgentDelivery      Boolean        @default(false)
+  /// The customer collects it at the shop: no courier, no bill.
+  pickup              Boolean        @default(false)
+  /// Deadline logic (§3.6): buyers may extend each deadline a limited number of times.
+  paymentDueAt        DateTime?
+  autoConfirmAt       DateTime?
+  extensionsUsed      Int            @default(0)
+  cancelReason        String?
+  /// When the shop first opened the order (Seller Center or app), so MC Mart can call shops
+  /// that haven't seen a paid order yet. Null until then.
+  shopSeenAt          DateTime?
+  /// A Super Admin deleted it (e.g. a test order): hidden from the admin console, its reports
+  /// and payouts, but kept in the database. Null for every real order.
+  deletedAt           DateTime?
+  /// The payout that settled this order with the shop (§2.3); null until paid out.
+  payoutId            String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  order            Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  shop             Shop                 @relation(fields: [shopId], references: [id])
+  deliveryProvider DeliveryProvider?    @relation(fields: [deliveryProviderId], references: [id])
+  payout           Payout?              @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+  items            OrderItem[]
+  history          OrderStatusHistory[]
+  disputes         Dispute[]
+  payments         Payment[]
+  superstore       SuperstoreDelivery?
+  claims           SuperstoreClaim[]
+
+  @@index([shopId, status])
+  @@index([orderId])
+  @@index([payoutId])
+}
+
+model OrderItem {
+  id                String         @id @default(uuid(7))
+  shopOrderId       String
+  productId         String
+  variantId         String?
+  /// Snapshots so historic orders survive product edits.
+  name              String
+  sku               String
+  unitPrice         Decimal        @db.Decimal(14, 2)
+  /// Price before a flash sale (null on orders placed before this was recorded): flash savings = (regular − unit) × quantity.
+  regularPrice      Decimal?       @db.Decimal(14, 2)
+  quantity          Int
+  lineTotal         Decimal        @db.Decimal(14, 2)
+  /// Snapshot of the guarantee the customer got (already doubled), for the certificate.
+  guaranteeDuration Int?
+  guaranteeUnit     GuaranteeUnit?
+  guaranteeTerms    String?
+  /// This item's own rate (shop override, else its category, else the platform default) and fee.
+  commissionRate    Decimal?       @db.Decimal(5, 2)
+  /// Set instead of the rate when the item paid a fixed amount per unit.
+  commissionFixed   Decimal?       @db.Decimal(14, 2)
+  commissionAmount  Decimal?       @db.Decimal(14, 2)
+  /// Superstore: the customer's note for the packer, and their sold-out choice.
+  note              String?
+  substitute        Boolean        @default(true)
+  /// Superstore packing: the amount actually packed (weight for weighed items); 0 = sold out.
+  /// Null until packed (= as ordered).
+  packedQuantity    Decimal?       @db.Decimal(10, 3)
+  /// Superstore: what replaced a sold-out item.
+  substituteName    String?
+  /// Superstore: kip given back as points for this line (less weight, sold out, group price).
+  refundAmount      Decimal        @default(0) @db.Decimal(14, 2)
+  /// Superstore: points this line earns (per-unit points × quantity, fixed at checkout).
+  rewardPoints      Int            @default(0)
+
+  shopOrder ShopOrder       @relation(fields: [shopOrderId], references: [id], onDelete: Cascade)
+  product   Product         @relation(fields: [productId], references: [id])
+  variant   ProductVariant? @relation(fields: [variantId], references: [id])
+  review    Review?
+
+  @@index([shopOrderId])
+}
+
+model OrderStatusHistory {
+  id          String       @id @default(uuid(7))
+  shopOrderId String
+  fromStatus  OrderStatus?
+  toStatus    OrderStatus
+  actorType   ActorType?
+  actorId     String?
+  note        String?
+  createdAt   DateTime     @default(now())
+
+  shopOrder ShopOrder @relation(fields: [shopOrderId], references: [id], onDelete: Cascade)
+
+  @@index([shopOrderId, createdAt])
+}
+
+/// One payment per shop order for manual transfers and COD (each shop is paid separately);
+/// older checkouts have a single order-level payment with shopOrderId = null.
+model Payment {
+  id             String        @id @default(uuid(7))
+  orderId        String
+  shopOrderId    String?
+  method         PaymentMethod
+  status         PaymentStatus @default(PENDING)
+  amount         Decimal       @db.Decimal(14, 2)
+  providerRef    String?
+  payload        Json?
+  paidAt         DateTime?
+  /// Older orders: the transfer slip checked by the shop (new orders use PaymentSlip).
+  slipKey        String?
+  slipUploadedAt DateTime?
+  /// A paid order that was cancelled is refunded by MC Mart; when and how (bank reference).
+  refundedAt     DateTime?
+  refundRef      String?
+  /// Photo of MC Mart's refund transfer slip (private storage key), shown to admins and the customer.
+  refundSlipKey  String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  order     Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  shopOrder ShopOrder? @relation(fields: [shopOrderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([shopOrderId])
+  @@index([providerRef])
+}
+
+model Dispute {
+  id           String        @id @default(uuid(7))
+  shopOrderId  String
+  raisedBy     ActorType
+  reason       String
+  details      String?
+  /// Photos and video clips sent with the request (private storage keys).
+  evidenceKeys String[]
+  status       DisputeStatus @default(OPEN)
+  refundAmount Decimal?      @db.Decimal(14, 2)
+  resolution   String?
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime      @default(now())
+
+  shopOrder ShopOrder @relation(fields: [shopOrderId], references: [id])
+
+  @@index([status])
+}
+
+// ─── Delivery (§2.7) ────────────────────────────────────────────────────────
+
+model DeliveryProvider {
+  id          String   @id @default(uuid(7))
+  code        String   @unique
+  name        String
+  logoUrl     String?
+  /// "api" when integrated, otherwise "manual" assignment.
+  mode        String   @default("manual")
+  credentials Json? // encrypted at rest by the application
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  zones  ShippingZone[]
+  orders ShopOrder[]
+}
+
+model ShippingZone {
+  id                 String   @id @default(uuid(7))
+  deliveryProviderId String
+  name               String
+  provinces          String[]
+  baseFee            Decimal  @db.Decimal(14, 2)
+  perKgFee           Decimal  @default(0) @db.Decimal(14, 2)
+
+  provider DeliveryProvider @relation(fields: [deliveryProviderId], references: [id], onDelete: Cascade)
+}
+
+// ─── Promotions & loyalty (§3.4, §4.6) ──────────────────────────────────────
+
+/// shopId = null means a platform-wide coupon.
+model Coupon {
+  id             String       @id @default(uuid(7))
+  shopId         String?
+  code           String
+  type           DiscountType
+  value          Decimal      @db.Decimal(14, 2)
+  minOrderAmount Decimal?     @db.Decimal(14, 2)
+  maxDiscount    Decimal?     @db.Decimal(14, 2)
+  usageLimit     Int?
+  perCustomer    Int?         @default(1)
+  usedCount      Int          @default(0)
+  startsAt       DateTime
+  endsAt         DateTime
+  isActive       Boolean      @default(true)
+  /// Codes generated together (one per customer, e.g. for printed vouchers) share a batch.
+  batchId        String?
+  createdAt      DateTime     @default(now())
+
+  shop        Shop?              @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  redemptions CouponRedemption[]
+
+  @@unique([shopId, code])
+  @@index([batchId])
+}
+
+/// A shop's scheduled flash sale (§3.4): a percentage off chosen products for a window.
+model FlashSale {
+  id        String   @id @default(uuid(7))
+  shopId    String
+  name      String
+  startsAt  DateTime
+  endsAt    DateTime
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shop  Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  items FlashSaleItem[]
+
+  @@index([shopId, startsAt])
+  @@index([startsAt, endsAt])
+}
+
+/// Applies to the product and all its variants.
+model FlashSaleItem {
+  id              String @id @default(uuid(7))
+  flashSaleId     String
+  productId       String
+  discountPercent Int
+
+  flashSale FlashSale @relation(fields: [flashSaleId], references: [id], onDelete: Cascade)
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([flashSaleId, productId])
+  @@index([productId])
+}
+
+model CouponRedemption {
+  id         String   @id @default(uuid(7))
+  couponId   String
+  customerId String
+  orderId    String
+  amount     Decimal  @db.Decimal(14, 2)
+  createdAt  DateTime @default(now())
+
+  coupon   Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([couponId, customerId])
+}
+
+model PointTransaction {
+  id         String               @id @default(uuid(7))
+  customerId String
+  type       PointTransactionType
+  points     Int // positive for EARN/ADJUST+, negative for REDEEM/EXPIRE
+  orderId    String?
+  expiresAt  DateTime?
+  note       String?
+  createdAt  DateTime             @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, createdAt])
+}
+
+// ─── Engagement (§3.8, §4.7) ────────────────────────────────────────────────
+
+model Review {
+  id          String       @id @default(uuid(7))
+  target      ReviewTarget
+  targetId    String // productId or shopId
+  customerId  String
+  orderItemId String?      @unique
+  rating      Int
+  comment     String?
+  mediaKeys   String[]
+  reply       String?
+  repliedAt   DateTime?
+  isHidden    Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+
+  customer  Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderItem OrderItem? @relation(fields: [orderItemId], references: [id])
+
+  @@index([target, targetId])
+}
+
+/// A customer's own video in the feed (no product): a moment, an unboxing, a review.
+model FeedPost {
+  id           String    @id @default(uuid(7))
+  customerId   String
+  /// Public storage key (c-<customerId>/videos/).
+  videoKey     String
+  caption      String    @default("")
+  /// Hidden by MC Mart (moderation): gone from the feed, the profile and shared links.
+  isHidden     Boolean   @default(false)
+  hiddenReason String?
+  hiddenAt     DateTime?
+  viewCount    Int       @default(0)
+  shareCount   Int       @default(0)
+  likeCount    Int       @default(0)
+  commentCount Int       @default(0)
+  createdAt    DateTime  @default(now())
+
+  customer Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  likes    FeedPostLike[]
+  comments VideoComment[]
+
+  @@index([createdAt])
+  @@index([customerId, createdAt])
+}
+
+model FeedPostLike {
+  customerId String
+  postId     String
+  createdAt  DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  post     FeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([customerId, postId])
+}
+
+/// A customer following a shop: their updates and products can be favoured in feeds later.
+/// A customer following another customer (their profile and feed videos).
+model CustomerFollow {
+  followerId  String
+  followingId String
+  createdAt   DateTime @default(now())
+
+  follower  Customer @relation("CustomerFollowing", fields: [followerId], references: [id], onDelete: Cascade)
+  following Customer @relation("CustomerFollowers", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, followingId])
+  @@index([followingId, createdAt])
+}
+
+model ShopFollow {
+  customerId String
+  shopId     String
+  createdAt  DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  shop     Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@id([customerId, shopId])
+  @@index([shopId, createdAt])
+}
+
+model WishlistItem {
+  customerId String
+  productId  String
+  createdAt  DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([customerId, productId])
+}
+
+/// Comment on a product's feed video. Replies are one level deep: `parentId` always points at a top-level comment.
+/// A comment on a feed video: a shop's product video (`productId`) or a customer's post (`postId`).
+model VideoComment {
+  id         String    @id @default(uuid(7))
+  productId  String?
+  postId     String?
+  customerId String
+  parentId   String?
+  body       String
+  replyCount Int       @default(0)
+  /// Written by the shop from Seller Center (shown with the shop's name and logo); `customerId` is its owner.
+  byShop     Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  /// Soft delete keeps reply threads intact; the body is hidden.
+  deletedAt  DateTime?
+
+  product  Product?       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  post     FeedPost?      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  customer Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  parent   VideoComment?  @relation("VideoCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies  VideoComment[] @relation("VideoCommentReplies")
+
+  @@index([productId, parentId, createdAt])
+  @@index([postId, parentId, createdAt])
+  @@index([parentId, createdAt])
+}
+
+/// In-app notification for one recipient: a customer account, a shop (Seller Center) or an admin.
+model Notification {
+  id         String    @id @default(uuid(7))
+  customerId String?
+  shopId     String?
+  adminId    String?
+  type       String
+  title      String
+  body       String
+  data       Json?
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  customer Customer?  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  admin    AdminUser? @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, readAt])
+  @@index([shopId, readAt])
+  @@index([adminId, readAt])
+}
+
+/// A browser (desktop or installed PWA) that gets Web Push notifications. The storefront
+/// subscribes for a customer, the Seller Center for a shop; one row per browser endpoint.
+model PushSubscription {
+  id         String   @id @default(uuid(7))
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  /// Language the notifications are written in (the app's language when it subscribed).
+  locale     String   @default("lo")
+  customerId String?
+  shopId     String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  shop     Shop?     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([shopId])
+}
+
+/// A phone running the app that gets push notifications (an Expo push token: Android via
+/// Firebase, iPhone via Apple). Shop notifications go to the shop owner's phones.
+model PushDevice {
+  id         String   @id @default(uuid(7))
+  token      String   @unique
+  /// ios | android
+  platform   String
+  /// Language the notifications are written in (the app's language when it registered).
+  locale     String   @default("lo")
+  customerId String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+/// An admin message to customers or shops (all, or one) by in-app inbox, push and/or SMS: now,
+/// at a time, every day or on chosen weekdays (Vientiane time). Values: BROADCAST_* in @talad/shared.
+model Broadcast {
+  id               String    @id @default(uuid(7))
+  /// customers | sellers | customer | shop
+  audience         String
+  targetCustomerId String?
+  targetShopId     String?
+  /// PROMOTION | SYSTEM (customers who turned promotions off get no PROMOTION push / SMS)
+  type             String
+  /// IN_APP, PUSH, SMS (SMS for one person only)
+  channels         String[]
+  /// { lo: { title, body }, en: { title, body } }
+  content          Json
+  /// Where it opens (storefront path, e.g. /feed or /p/shop/product).
+  link             String?
+  /// ONCE | DAILY | WEEKLY; repeats go out at startAt's Vientiane time of day.
+  repeat           String
+  /// WEEKLY: 0 = Sunday … 6 = Saturday.
+  weekdays         Int[]     @default([])
+  startAt          DateTime
+  endAt            DateTime?
+  /// ACTIVE | PAUSED | DONE
+  status           String    @default("ACTIVE")
+  nextRunAt        DateTime?
+  lastRunAt        DateTime?
+  runs             Int       @default(0)
+  /// The last send: recipients, inApp, pushSent, pushFailed, smsSent, smsFailed, error.
+  lastResult       Json?
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  createdBy AdminUser? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([status, nextRunAt])
+}
+
+// ─── CMS & settings (§2.8, §2.11) ───────────────────────────────────────────
+
+model Banner {
+  id         String   @id @default(uuid(7))
+  /// Localized titles: { "lo": "...", "en": "..." }
+  title      Json
+  imageUrl   String
+  /// e.g. "/c/electronics", "/p/<slug>", "/s/<shop-slug>"
+  linkTarget String?
+  sortOrder  Int      @default(0)
+  startsAt   DateTime
+  endsAt     DateTime
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+}
+
+model CmsPage {
+  id        String   @id @default(uuid(7))
+  slug      String   @unique // about, terms, privacy, faq
+  /// { "lo": { "title": "...", "body": "..." }, "en": {...} }
+  content   Json
+  updatedAt DateTime @updatedAt
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+/// Market Chat history for a signed-in customer (guests keep theirs on the device only).
+model AssistantMessage {
+  id          String   @id @default(uuid(7))
+  customerId  String
+  role        String // "user" | "assistant"
+  text        String
+  /// Small preview of a photo the customer sent (data URL, ≤ ~60 KB).
+  imageThumb  String?
+  /// Product cards shown under an assistant reply (snapshot: id, name, price, image…).
+  products    Json?
+  lang        String?
+  /// An order card sent in the chat (buy by chat).
+  chatOrderId String?
+  createdAt   DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, createdAt])
+}
+
+/// One private conversation between a customer and a shop.
+model ShopConversation {
+  id             String    @id @default(uuid(7))
+  shopId         String
+  customerId     String
+  lastMessageAt  DateTime  @default(now())
+  /// Messages the customer / the shop hasn't read yet.
+  customerUnread Int       @default(0)
+  shopUnread     Int       @default(0)
+  /// When each side last opened the chat: the other side's messages up to then show as read.
+  customerReadAt DateTime?
+  shopReadAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  shop     Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customer Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  messages ShopMessage[]
+
+  @@unique([shopId, customerId])
+  @@index([customerId, lastMessageAt])
+  @@index([shopId, lastMessageAt])
+}
+
+model ShopMessage {
+  id             String   @id @default(uuid(7))
+  conversationId String
+  /// "CUSTOMER" | "SHOP" | "BOT" (the shop's auto-reply) | "SYSTEM" (a MC Mart notice to both sides)
+  sender         String
+  text           String   @default("")
+  /// Private photo (storage key); served only to the conversation's two sides.
+  imageKey       String?
+  /// A voice message (private storage key) and how long it is, in milliseconds (at most a minute).
+  audioKey       String?
+  audioMs        Int?
+  /// A product the message is about (shared from the product page).
+  productId      String?
+  /// Products the bot shows under its reply.
+  productIds     String[] @default([])
+  /// An order card sent in the chat (buy by chat).
+  chatOrderId    String?
+  /// A location the sender shared (their current position), e.g. where to deliver.
+  latitude       Float?
+  longitude      Float?
+  createdAt      DateTime @default(now())
+
+  conversation ShopConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+/// A question and answer the shop's chat bot uses when a customer asks something similar.
+model ShopFaq {
+  id        String   @id @default(uuid(7))
+  shopId    String
+  question  String
+  answer    String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, sortOrder])
+}
+
+/// An order card in a chat (buy by chat): the customer completes options, address, courier
+/// and payment in the chat, then places it through normal checkout. One shop per card.
+model ChatOrder {
+  id                 String    @id @default(uuid(7))
+  customerId         String
+  shopId             String
+  /// "SHOP_CHAT" (private chat with the shop) | "MARKET_CHAT"
+  source             String
+  conversationId     String?
+  /// Who started it: "CUSTOMER" | "SHOP" | "BOT" | "ASSISTANT"
+  createdBy          String
+  /// [{ productId, variantId, quantity }]
+  items              Json
+  addressId          String?
+  deliveryProviderId String?
+  /// "COD" | "BANK_TRANSFER"
+  paymentMethod      String?
+  slipKey            String?
+  /// null: the best running shop coupon is applied; "": the customer removed it.
+  couponCode         String?
+  /// "DRAFT" | "PLACED" | "CANCELLED"
+  status             String    @default("DRAFT")
+  /// The shop order number once placed.
+  orderNumber        String?
+  /// What both sides see on the card in the chat (items, total), kept up to date.
+  summary            Json?
+  placedAt           DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  shop     Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, status])
+  @@index([shopId, status])
+}
+
+// ─── Commission requests (§2.3) ─────────────────────────────────────────────
+
+enum CommissionType {
+  PERCENT
+  FIXED
+}
+
+enum CommissionRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// A shop asks for its own commission on one product; approved, it becomes the product's rate.
+model CommissionRequest {
+  id           String                  @id @default(uuid(7))
+  productId    String
+  shopId       String
+  type         CommissionType
+  /// Percent, or kip per unit.
+  value        Decimal                 @db.Decimal(14, 2)
+  reason       String?
+  status       CommissionRequestStatus @default(PENDING)
+  reviewNote   String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime                @default(now())
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  shop    Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([productId, createdAt])
+}
+
+/// Market Chat training (admin): an official answer to a question customers ask. Matched by
+/// meaning-ish similarity against `questions` (several phrasings, Lao and English) before anything
+/// else; Claude also gets them as official answers.
+model AssistantAnswer {
+  id           String    @id @default(uuid(7))
+  /// Ways customers ask it, e.g. ["ມີຮ້ານຢູ່ປາກເຊບໍ", "any shop in Pakse?"].
+  questions    String[]
+  answerLo     String
+  answerEn     String
+  /// Optional product search words: matching products are shown under the answer.
+  productWords String?
+  isActive     Boolean   @default(true)
+  /// How many times it has answered a customer.
+  hits         Int       @default(0)
+  lastHitAt    DateTime?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+/// Market Chat training (admin): a word customers use and what to search for instead
+/// ("ໂສ້ງ" → pants, trousers; "airpods" → earbuds). Extends the built-in Lao/English glossary.
+model AssistantWord {
+  id          String   @id @default(uuid(7))
+  /// As customers type it (lowercase; Lao normalized).
+  word        String   @unique
+  /// Search words it means, in Lao and/or English.
+  means       String[]
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+/// A question Market Chat couldn't answer well (not understood, nothing found, only related
+/// products), grouped by its text for admins to teach. No customer is recorded; long digit
+/// runs (phone numbers, order numbers) are masked.
+model AssistantMiss {
+  id       String   @id @default(uuid(7))
+  /// Lowercased, trimmed, digits masked: the grouping key.
+  text     String   @unique
+  lang     String
+  /// "not_understood" | "not_found" | "related"
+  outcome  String
+  count    Int      @default(1)
+  /// Taught (or dismissed) by an admin: hidden from the inbox until asked again.
+  resolved Boolean  @default(false)
+  firstAt  DateTime @default(now())
+  lastAt   DateTime @default(now())
+
+  @@index([resolved, lastAt])
+}
+
+/// MC Superstore delivery of one order: the day and time slot the customer chose, where to
+/// bring it (their pin), and what happened at the door.
+model SuperstoreDelivery {
+  id                String    @id @default(uuid(7))
+  shopOrderId       String    @unique
+  /// The delivery day (Vientiane date).
+  date              DateTime  @db.Date
+  slotId            String
+  /// e.g. "08:00–10:00", kept as chosen even if the slots change later.
+  slotLabel         String
+  province          String
+  district          String
+  latitude          Decimal   @db.Decimal(9, 6)
+  longitude         Decimal   @db.Decimal(9, 6)
+  /// What the customer paid for delivery (0 when free).
+  fee               Decimal   @default(0) @db.Decimal(14, 2)
+  /// Group prices were checked after the cut-off (any difference refunded as points).
+  groupSettledAt    DateTime?
+  /// The driver told the customer they're close.
+  arrivingAt        DateTime?
+  /// Nobody was there: the customer picks a new slot and pays `redeliveryFee`.
+  notHomeAt         DateTime?
+  attempts          Int       @default(0)
+  redeliveryFee     Decimal?  @db.Decimal(14, 2)
+  redeliverySlipKey String?
+  redeliveryPaidAt  DateTime?
+  deliveredAt       DateTime?
+  /// Photo taken at the door (private storage key).
+  proofKey          String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  shopOrder ShopOrder @relation(fields: [shopOrderId], references: [id], onDelete: Cascade)
+
+  @@index([date, slotId])
+}
+
+/// A ready-made Superstore basket ("Family pack for 3 days", "Larb set"): added to the cart at once.
+model SuperstoreBasket {
+  id          String   @id @default(uuid(7))
+  name        String
+  nameEn      String?
+  description String?
+  /// Public storage key of its photo.
+  imageKey    String?
+  /// [{ productId, quantity }]
+  items       Json
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+/// A customer's weekly Superstore basket: the day before, they're reminded to order it in one tap
+/// (payment is a transfer, so it is never charged on its own).
+model SuperstoreSubscription {
+  id             String    @id @default(uuid(7))
+  customerId     String
+  /// [{ productId, quantity }]
+  items          Json
+  /// Delivery weekday, 0 = Sunday … 6 = Saturday.
+  weekday        Int
+  slotId         String
+  isActive       Boolean   @default(true)
+  /// The delivery day last reminded about, so each week is reminded once.
+  remindedFor    DateTime? @db.Date
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([isActive, weekday])
+}
+
+enum SuperstoreClaimStatus {
+  OPEN
+  APPROVED
+  REJECTED
+}
+
+/// Freshness guarantee: an item arrived bad; reported with photos within a day of delivery and
+/// refunded as points when MC Mart approves.
+model SuperstoreClaim {
+  id           String                @id @default(uuid(7))
+  shopOrderId  String
+  customerId   String
+  /// Order item ids reported.
+  itemIds      String[]
+  reason       String
+  /// Private storage keys of the photos.
+  photoKeys    String[]
+  status       SuperstoreClaimStatus @default(OPEN)
+  refundAmount Decimal?              @db.Decimal(14, 2)
+  points       Int?
+  decidedById  String?
+  decidedAt    DateTime?
+  decisionNote String?
+  createdAt    DateTime              @default(now())
+
+  shopOrder ShopOrder @relation(fields: [shopOrderId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([shopOrderId])
+}
