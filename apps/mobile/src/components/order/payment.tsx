@@ -168,8 +168,24 @@ function DownloadQr({ path }: { path: string }) {
 }
 
 /** Picked slips before sending: thumbnails with remove, and an add tile up to `max`. */
-export function SlipPicker({ picked, max, onAdd, onRemove, busy }: { picked: (LocalFile & { uploading?: boolean; failed?: boolean })[]; max: number; onAdd: () => void; onRemove: (i: number) => void; busy?: boolean }) {
+export function SlipPicker({
+  picked,
+  max,
+  onAdd,
+  onRemove,
+  busy,
+  tone = 'primary',
+}: {
+  picked: (LocalFile & { uploading?: boolean; failed?: boolean })[];
+  max: number;
+  onAdd: () => void;
+  onRemove: (i: number) => void;
+  busy?: boolean;
+  /** Yellow makes the add tile stand out (Superstore). */
+  tone?: 'primary' | 'yellow';
+}) {
   const theme = useTheme();
+  const add = tone === 'yellow' ? { fg: '#92400e', bg: '#fffbeb', border: '#fbbf24' } : { fg: theme.primary, bg: theme.primarySoft, border: theme.primary };
   const { o } = useOrderI18n();
   return (
     <View style={styles.thumbs}>
@@ -192,9 +208,9 @@ export function SlipPicker({ picked, max, onAdd, onRemove, busy }: { picked: (Lo
           accessibilityLabel={o.checkout.addSlip}
           disabled={busy}
           onPress={onAdd}
-          style={({ pressed }) => [styles.add, { borderColor: theme.primary, backgroundColor: theme.primarySoft }, (pressed || busy) && styles.pressed]}>
-          <Icon name="camera" size={22} color={theme.primary} />
-          <ThemedText type="smallBold" themeColor="primary" style={styles.center}>
+          style={({ pressed }) => [styles.add, { borderColor: add.border, backgroundColor: add.bg }, (pressed || busy) && styles.pressed]}>
+          <Icon name="camera" size={22} color={add.fg} />
+          <ThemedText type="smallBold" style={[styles.center, { color: add.fg }]}>
             {picked.length ? o.checkout.addSlip : o.checkout.chooseSlip}
           </ThemedText>
         </Pressable>

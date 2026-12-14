@@ -171,6 +171,17 @@ const VISIBLE = {
   shop: { status: 'APPROVED' },
 } satisfies Prisma.ProductWhereInput;
 
+/**
+ * Marketplace-wide listings (landing page, flash sale, categories, search): MC Superstore's
+ * products are left out; they're sold only on the Superstore page. A shop's own page still lists them.
+ */
+const MARKETPLACE = {
+  ...VISIBLE,
+  shop: { ...VISIBLE.shop, isSuperstore: false },
+} satisfies Prisma.ProductWhereInput;
+/** The same rule for raw SQL with the product's shop joined as `s`. */
+const NOT_SUPERSTORE = Prisma.sql`NOT s."isSuperstore"`;
+
 @Injectable()
 export class ProductsService {
   constructor(
@@ -184,7 +195,7 @@ export class ProductsService {
     const now = new Date();
     const items = await this.prisma.flashSaleItem.findMany({
       where: {
-        product: VISIBLE,
+        product: MARKETPLACE,
         flashSale: { isActive: true, startsAt: { lte: now }, endsAt: { gt: now }, shop: { status: 'APPROVED' } },
       },
       orderBy: [{ discountPercent: 'desc' }, { id: 'asc' }],
@@ -208,7 +219,7 @@ export class ProductsService {
 
     const rows = await this.prisma.product.findMany({
       where: {
-        ...VISIBLE,
+        ...(query.shop ? VISIBLE : MARKETPLACE),
         ...(query.category && { category: { OR: [{ slug: query.category }, { parent: { slug: query.category } }] } }),
         ...(query.shop && { shop: { ...VISIBLE.shop, slug: query.shop } }),
         ...(query.brand && { brand: { slug: query.brand } }),
@@ -363,7 +374,7 @@ export class ProductsService {
       const concepts = toConcepts([w]);
       return concepts.length ? concepts.map((c) => [...new Set([w, ...c.alternatives])].filter((a) => concepts.length === 1 || a !== w)) : [[w]];
     });
-    const where = Prisma.sql`p.status = 'PUBLISHED' AND s.status = 'APPROVED' AND ${Prisma.join(
+    const where = Prisma.sql`p.status = 'PUBLISHED' AND s.status = 'APPROVED' AND ${NOT_SUPERSTORE} AND ${Prisma.join(
       groups.map((g) => Prisma.sql`(${Prisma.join(g.map((w) => Prisma.sql`(${SEARCHABLE}) ILIKE ${like(w)}`), ' OR ')})`),
       ' AND ',
     )}`;
@@ -391,7 +402,7 @@ export class ProductsService {
     const score = Prisma.sql`(${scores.length ? Prisma.join(scores, ' + ') : Prisma.sql`0`} + ${inCategory})`;
     const rows = await this.prisma.$queryRaw<{ id: string; hits: number }[]>`
       SELECT p.id, ${score}::int AS hits FROM "Product" p ${SEARCH_JOINS}
-      WHERE p.status = 'PUBLISHED' AND s.status = 'APPROVED' AND ${score} > 0 ${shopId ? Prisma.sql`AND p."shopId" = ${shopId}` : Prisma.empty}
+      WHERE p.status = 'PUBLISHED' AND s.status = 'APPROVED' AND ${score} > 0 ${shopId ? Prisma.sql`AND p."shopId" = ${shopId}` : Prisma.sql`AND ${NOT_SUPERSTORE}`}
       ORDER BY hits DESC, p."soldCount" DESC
       LIMIT ${limit}`;
     return rows.map((r) => ({ productId: r.id, hits: r.hits }));
@@ -407,7 +418,7 @@ export class ProductsService {
     if (!usable.length) return [];
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT p.id FROM "Product" p ${SEARCH_JOINS}
-      WHERE p.status = 'PUBLISHED' AND s.status = 'APPROVED' ${shopId ? Prisma.sql`AND p."shopId" = ${shopId}` : Prisma.empty} AND ${Prisma.join(
+      WHERE p.status = 'PUBLISHED' AND s.status = 'APPROVED' ${shopId ? Prisma.sql`AND p."shopId" = ${shopId}` : Prisma.sql`AND ${NOT_SUPERSTORE}`} AND ${Prisma.join(
         usable.map((g) => Prisma.sql`(${Prisma.join(g.map((w) => Prisma.sql`(${SEARCHABLE}) ILIKE ${like(w)}`), ' OR ')})`),
         ' AND ',
       )}

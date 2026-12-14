@@ -221,6 +221,7 @@ export default async function ProductPage(props: Props) {
             stock={product.stock}
             options={product.options ?? []}
             variants={product.variants}
+            imageUrl={product.imageUrls[0] ?? null}
           />
         </div>
       </section>

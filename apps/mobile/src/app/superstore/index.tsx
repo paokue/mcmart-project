@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
-import { Button, LoadError, Loading, Pill, SectionTitle } from '@/components/ui';
+import { Button, LoadError, Loading, Pill } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { CART_KEY, useCart, useCartActions } from '@/hooks/use-cart';
 import { useTheme } from '@/hooks/use-theme';
@@ -84,36 +84,45 @@ export default function SuperstoreScreen() {
   if (home.isError) return <LoadError onRetry={() => void home.refetch()} />;
   const h = home.data;
 
+  const rules = [
+    { icon: 'wallet' as const, label: fill(ss.minOrder, { amount: money(h.rules.minOrder) }) },
+    h.rules.freeDeliveryOver !== null && { icon: 'truck' as const, label: fill(ss.freeOver, { amount: money(h.rules.freeDeliveryOver) }) },
+    { icon: 'card' as const, label: ss.onlineOnly },
+    h.rules.serviceArea && { icon: 'location' as const, label: fill(ss.onlyIn, { areas: provinceNames(h.rules.serviceArea, locale) }) },
+  ].filter((r): r is { icon: 'wallet' | 'truck' | 'card' | 'location'; label: string } => !!r);
+
   return (
     <View style={[styles.flex, { backgroundColor: theme.background }]}>
       <Stack.Screen options={{ title: ss.name }} />
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 120 }]} refreshControl={<RefreshControl refreshing={home.isRefetching} onRefresh={refresh} tintColor={theme.primary} />}>
-        <LinearGradient colors={['#14471a', '#2e7d32', '#43a047']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
-          <View style={styles.row}>
-            <Icon name="food" size={26} color="#ffffff" />
-            <ThemedText type="subtitle" style={styles.white}>
-              {ss.tagline}
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 130 }]} refreshControl={<RefreshControl refreshing={home.isRefetching} onRefresh={refresh} tintColor={theme.primary} />}>
+        <LinearGradient colors={['#1b5e20', '#43a047']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
+          <View style={styles.heroBody}>
+            <View style={styles.label}>
+              <Icon name="food" size={12} color="#ffffff" />
+              <ThemedText type="caption" style={styles.whiteBold}>
+                {ss.name}
+              </ThemedText>
+            </View>
+            <ThemedText style={styles.heroTitle}>{ss.tagline}</ThemedText>
+            <ThemedText type="small" style={[styles.whiteSoft, styles.relaxed]}>
+              {ss.intro}
             </ThemedText>
+            <View style={styles.countdown}>
+              <Icon name="clock" size={16} color="#ffffff" />
+              <ThemedText type="smallBold" style={[styles.white, styles.flex]}>
+                {h.enabled && h.next ? fill(ss.countdown, { time: timeLeft(h.next.cutoffAt), day: dayLabel(ss, h.next.day) }) : ss.closedNow}
+              </ThemedText>
+            </View>
           </View>
-          <ThemedText type="small" style={styles.whiteSoft}>
-            {ss.intro}
-          </ThemedText>
-          <View style={[styles.countdown, { backgroundColor: 'rgba(255,255,255,0.16)' }]}>
-            <Icon name="clock" size={16} color="#ffffff" />
-            <ThemedText type="smallBold" style={styles.white}>
-              {h.enabled && h.next ? fill(ss.countdown, { time: timeLeft(h.next.cutoffAt), day: dayLabel(ss, h.next.day) }) : ss.closedNow}
-            </ThemedText>
-          </View>
-          <View style={styles.chips}>
-            {[fill(ss.minOrder, { amount: money(h.rules.minOrder) }), h.rules.freeDeliveryOver !== null && fill(ss.freeOver, { amount: money(h.rules.freeDeliveryOver) }), ss.onlineOnly, h.rules.serviceArea && fill(ss.onlyIn, { areas: provinceNames(h.rules.serviceArea, locale) })]
-              .filter(Boolean)
-              .map((label) => (
-                <View key={label as string} style={styles.chip}>
-                  <ThemedText type="caption" style={styles.white}>
-                    {label}
-                  </ThemedText>
-                </View>
-              ))}
+          <View style={styles.rules}>
+            {rules.map((r) => (
+              <View key={r.label} style={styles.rule}>
+                <Icon name={r.icon} size={12} color="rgba(255,255,255,0.9)" />
+                <ThemedText type="caption" style={styles.whiteSoft}>
+                  {r.label}
+                </ThemedText>
+              </View>
+            ))}
           </View>
         </LinearGradient>
 
@@ -126,11 +135,17 @@ export default function SuperstoreScreen() {
 
         {h.baskets.length > 0 && (
           <View style={styles.section}>
-            <SectionTitle title={ss.baskets} />
+            <Heading icon="bag" title={ss.baskets} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hRow}>
               {h.baskets.map((b) => (
                 <View key={b.id} style={[styles.basket, styles.shadow, { backgroundColor: theme.card }]}>
-                  {b.imageUrl ? <Image source={b.imageUrl} style={styles.basketImg} contentFit="cover" /> : <View style={[styles.basketImg, styles.center, { backgroundColor: theme.primarySoft }]}><Icon name="bag" size={28} color={theme.primary} /></View>}
+                  {b.imageUrl ? (
+                    <Image source={b.imageUrl} style={styles.basketImg} contentFit="cover" />
+                  ) : (
+                    <View style={[styles.basketImg, styles.center, { backgroundColor: theme.primarySoft }]}>
+                      <Icon name="bag" size={20} color={theme.primary} />
+                    </View>
+                  )}
                   <View style={styles.basketBody}>
                     <ThemedText type="smallBold" numberOfLines={1}>
                       {locale === 'en' && b.nameEn ? b.nameEn : b.name}
@@ -143,7 +158,7 @@ export default function SuperstoreScreen() {
                         {money(b.total)}
                       </ThemedText>
                       <Pressable accessibilityRole="button" onPress={() => void quick(`/me/superstore/baskets/${b.id}/add`)} style={[styles.addBtn, { backgroundColor: theme.primary }]}>
-                        <Icon name="add" size={14} color="#ffffff" />
+                        <Icon name="add" size={13} color="#ffffff" />
                         <ThemedText type="caption" style={styles.whiteBold}>
                           {ss.addBasket}
                         </ThemedText>
@@ -158,38 +173,41 @@ export default function SuperstoreScreen() {
 
         {h.groupDeals.length > 0 && (
           <View style={styles.section}>
-            <SectionTitle title={`👥 ${ss.groupDeals}`} />
+            <Heading icon="users" title={ss.groupDeals} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hRow}>
               {h.groupDeals.map((p) => (
-                <ProductTile key={p.id} product={p} shopSlug={h.shop.slug} width={170} />
+                <ProductTile key={p.id} product={p} shopSlug={h.shop.slug} width={160} />
               ))}
             </ScrollView>
           </View>
         )}
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hRow}>
-          <Pill label={ss.all} selected={category === null} onPress={() => setCategory(null)} />
-          {h.categories.map((c) => (
-            <Pill key={c.id} label={localized(c.name, locale)} selected={main?.id === c.id} onPress={() => setCategory(c.id)} />
-          ))}
-        </ScrollView>
-        {main && main.children.length > 0 && (
+        <View style={styles.section}>
+          <Heading icon="food" title={ss.items} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hRow}>
-            <Pill label={ss.all} selected={category === main.id} onPress={() => setCategory(main.id)} />
-            {main.children.map((c) => (
-              <Pill key={c.id} label={localized(c.name, locale)} selected={category === c.id} onPress={() => setCategory(c.id)} />
+            <Pill label={ss.all} selected={category === null} onPress={() => setCategory(null)} />
+            {h.categories.map((c) => (
+              <Pill key={c.id} label={localized(c.name, locale)} selected={main?.id === c.id} onPress={() => setCategory(c.id)} />
             ))}
           </ScrollView>
-        )}
-        {products.isPending ? (
-          <Loading />
-        ) : (
-          <View style={styles.grid}>
-            {products.data?.items.map((p) => (
-              <ProductTile key={p.id} product={p} shopSlug={h.shop.slug} />
-            ))}
-          </View>
-        )}
+          {main && main.children.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hRow}>
+              <SubChip label={ss.all} selected={category === main.id} onPress={() => setCategory(main.id)} />
+              {main.children.map((c) => (
+                <SubChip key={c.id} label={localized(c.name, locale)} selected={category === c.id} onPress={() => setCategory(c.id)} />
+              ))}
+            </ScrollView>
+          )}
+          {products.isPending ? (
+            <Loading />
+          ) : (
+            <View style={styles.grid}>
+              {products.data?.items.map((p) => (
+                <ProductTile key={p.id} product={p} shopSlug={h.shop.slug} />
+              ))}
+            </View>
+          )}
+        </View>
       </ScrollView>
 
       {lines.length > 0 && (
@@ -224,20 +242,21 @@ function ProductTile({ product: p, shopSlug, width }: { product: SuperstoreProdu
   const { add } = useCartActions();
   const unit = localized(p.unit.name, locale);
   const g = p.group;
+  const disabled = !p.inStock || add.isPending;
   return (
     <Pressable
       onPress={() => router.push(`/product/${shopSlug}/${p.slug}`)}
-      style={({ pressed }) => [styles.tile, styles.shadow, width ? { width } : styles.half, { backgroundColor: theme.card, borderColor: pressed ? theme.primary : 'transparent' }]}>
+      style={({ pressed }) => [styles.tile, styles.shadow, width ? { width } : styles.half, { backgroundColor: theme.card, opacity: pressed ? 0.85 : 1 }]}>
       <View style={[styles.tileImg, { backgroundColor: theme.backgroundElement }]}>
         {p.imageUrl && <Image source={p.imageUrl} style={StyleSheet.absoluteFill} contentFit="cover" />}
         <View style={styles.badges}>
-          {p.keepCold && <Badge label={`❄ ${ss.cold}`} color="#0369a1" />}
-          {p.soldByWeight && <Badge label={ss.weighed} color="#b45309" />}
+          {p.keepCold && <Badge label={`❄ ${ss.cold}`} color="rgba(3,105,161,0.9)" />}
+          {p.soldByWeight && <Badge label={ss.weighed} color="rgba(180,83,9,0.9)" />}
           {p.rewardPoints > 0 && <Badge label={fill(ss.pointsBadge, { n: p.rewardPoints })} color={theme.primary} />}
         </View>
       </View>
       <View style={styles.tileBody}>
-        <ThemedText type="small" numberOfLines={2}>
+        <ThemedText type="small" numberOfLines={2} style={styles.tileName}>
           {p.name}
         </ThemedText>
         <ThemedText type="smallBold" themeColor="primary">
@@ -258,14 +277,42 @@ function ProductTile({ product: p, shopSlug, width }: { product: SuperstoreProdu
             )}
           </>
         )}
-        <Button
-          label={p.inStock ? ss.add : ss.outOfStock}
-          icon={p.inStock ? 'add' : undefined}
-          size="sm"
-          disabled={!p.inStock || add.isPending}
+        <Pressable
+          accessibilityRole="button"
+          disabled={disabled}
           onPress={() => (customer ? add.mutate({ productId: p.id, variantId: null, quantity: 1 }) : router.push('/login'))}
-        />
+          style={[styles.tileAdd, { backgroundColor: disabled ? theme.backgroundElement : theme.primarySoft }]}>
+          {p.inStock && <Icon name="add" size={12} color={theme.primary} />}
+          <ThemedText type="caption" style={{ color: disabled ? theme.textSecondary : theme.primary, fontWeight: '700' }}>
+            {p.inStock ? ss.add : ss.outOfStock}
+          </ThemedText>
+        </Pressable>
       </View>
+    </Pressable>
+  );
+}
+
+/** A section heading: a small icon in a soft square, then the title. */
+function Heading({ icon, title }: { icon: 'bag' | 'users' | 'food'; title: string }) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.row, { gap: 6 }]}>
+      <Icon name={icon} size={15} color={theme.primary} />
+      <ThemedText type="smallBold" style={styles.heading}>
+        {title}
+      </ThemedText>
+    </View>
+  );
+}
+
+/** A subcategory chip: smaller and lighter than the main category pills above it. */
+function SubChip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={[styles.subChip, { borderColor: selected ? theme.primary : theme.border, backgroundColor: selected ? theme.primarySoft : theme.card }]}>
+      <ThemedText type="caption" style={{ color: selected ? theme.primary : theme.text, fontWeight: selected ? '700' : '500' }}>
+        {label}
+      </ThemedText>
     </Pressable>
   );
 }
@@ -273,7 +320,7 @@ function ProductTile({ product: p, shopSlug, width }: { product: SuperstoreProdu
 function Badge({ label, color }: { label: string; color: string }) {
   return (
     <View style={[styles.badge, { backgroundColor: color }]}>
-      <ThemedText type="caption" style={styles.whiteBold}>
+      <ThemedText type="caption" style={[styles.whiteBold, { fontSize: 10, lineHeight: 16 }]}>
         {label}
       </ThemedText>
     </View>
@@ -282,32 +329,40 @@ function Badge({ label, color }: { label: string; color: string }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { padding: Spacing.three, gap: Spacing.three },
-  hero: { borderRadius: Radius.lg, padding: Spacing.three, gap: Spacing.two },
+  content: { padding: Spacing.three, gap: Spacing.four },
+  hero: { borderRadius: Radius.lg, overflow: 'hidden' },
+  heroBody: { padding: Spacing.three, gap: Spacing.two },
+  label: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.16)', paddingHorizontal: Spacing.two, paddingVertical: 1 },
+  heroTitle: { color: '#ffffff', fontSize: 17, lineHeight: 26, fontWeight: '700' },
+  relaxed: { lineHeight: 22 },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   center: { alignItems: 'center', justifyContent: 'center' },
   white: { color: '#ffffff' },
   whiteBold: { color: '#ffffff', fontWeight: '700' },
   whiteSoft: { color: 'rgba(255,255,255,0.88)' },
-  countdown: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: 6 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
-  chip: { borderRadius: 999, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)', paddingHorizontal: Spacing.two, paddingVertical: 2 },
-  section: { gap: Spacing.two },
+  countdown: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, marginTop: Spacing.one, borderRadius: Radius.md, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)', backgroundColor: 'rgba(255,255,255,0.12)', padding: Spacing.two },
+  rules: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Spacing.three, rowGap: Spacing.one, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two + 2, backgroundColor: 'rgba(0,0,0,0.12)', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.2)' },
+  rule: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  section: { gap: Spacing.two + 4 },
+  heading: { fontSize: 15, lineHeight: 22 },
+  // A soft shadow instead of a border.
+  shadow: { shadowColor: '#000000', shadowOpacity: 0.06, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
   hRow: { gap: Spacing.two, paddingRight: Spacing.three },
-  basket: { width: 240, borderRadius: Radius.md, overflow: 'hidden' },
-  // A small shadow instead of a border (the tile turns green when pressed).
-  shadow: { shadowColor: '#000000', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 2 },
-  basketImg: { width: '100%', height: 100 },
-  basketBody: { padding: Spacing.two, gap: 4 },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: Spacing.two, paddingVertical: 4 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  subChip: { borderRadius: 999, borderWidth: 1, paddingHorizontal: Spacing.two + 4, paddingVertical: 3 },
+  basket: { width: 270, flexDirection: 'row', gap: Spacing.two + 2, borderRadius: Radius.lg, padding: Spacing.two + 2 },
+  basketImg: { width: 68, height: 68, borderRadius: Radius.md },
+  basketBody: { flex: 1, gap: 2 },
+  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, borderRadius: 999, paddingHorizontal: Spacing.two + 2, paddingVertical: 4 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: Spacing.two + 4 },
   half: { width: '48.5%' },
-  tile: { borderRadius: Radius.md, borderWidth: 1.5, overflow: 'hidden' },
+  tile: { borderRadius: Radius.lg, overflow: 'hidden' },
   tileImg: { width: '100%', aspectRatio: 1 },
-  tileBody: { padding: Spacing.two, gap: 4 },
-  badges: { position: 'absolute', top: 6, left: 6, gap: 4 },
-  badge: { borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1 },
+  tileBody: { padding: Spacing.two + 2, gap: 4, flex: 1 },
+  tileName: { minHeight: 40 },
+  tileAdd: { marginTop: 'auto', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, height: 32, borderRadius: 999 },
+  badges: { position: 'absolute', top: 6, left: 6, alignItems: 'flex-start', gap: 4 },
+  badge: { borderRadius: 999, paddingHorizontal: 7, paddingVertical: 1 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, paddingHorizontal: Spacing.three, paddingTop: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
   track: { height: 5, borderRadius: 3, overflow: 'hidden', marginVertical: 3 },
   fill: { height: 5, borderRadius: 3 },

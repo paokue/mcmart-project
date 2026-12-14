@@ -33,6 +33,7 @@ export function PaymentPanel({
   dict,
   bare = false,
   soft = false,
+  slipTone = "primary",
   scanTitle,
   scanBody,
 }: {
@@ -51,6 +52,8 @@ export function PaymentPanel({
   bare?: boolean;
   /** Small shadows instead of outlines (MC Superstore's checkout). */
   soft?: boolean;
+  /** Colour of the "attach slip" buttons: yellow makes them stand out (Superstore). */
+  slipTone?: "primary" | "yellow";
   /** Paying someone other than MC Mart (a shop's deposit). */
   scanTitle?: string;
   scanBody?: string;
@@ -60,6 +63,10 @@ export function PaymentPanel({
   // Outline (default) or a small shadow (`soft`).
   const edge = soft ? "shadow-[0_1px_3px_rgb(0_0_0/0.08)]" : "ring-1 ring-border";
   const dashed = soft ? "" : "border-2 border-dashed border-primary/40";
+  const attach =
+    slipTone === "yellow"
+      ? "border-2 border-dashed border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100"
+      : `bg-primary-soft/60 text-primary hover:bg-primary-soft ${dashed}`;
   const bank = transfer.bankCode && transfer.bankCode in LAO_BANKS ? LAO_BANKS[transfer.bankCode as BankCode] : transfer.bankCode;
 
   async function copyAccount() {
@@ -124,7 +131,7 @@ export function PaymentPanel({
 
       <div className="flex flex-col gap-2">
         <h4 className="flex items-center gap-1.5 font-semibold">
-          <Camera className="size-4 text-primary" />
+          <Camera className={`size-4 ${slipTone === "yellow" ? "text-amber-600" : "text-primary"}`} />
           {dict.slipTitle} <span className="text-sale">*</span>
         </h4>
         <p className="text-sm text-muted-foreground">{max > 1 ? interpolate(dict.slipsBody, { n: max }) : dict.slipBody}</p>
@@ -186,7 +193,7 @@ export function PaymentPanel({
                 <button
                   type="button"
                   onClick={() => fileInput.current?.click()}
-                  className={`flex h-28 w-24 flex-col items-center justify-center gap-1 rounded-lg bg-primary-soft/60 text-xs font-semibold text-primary transition-colors hover:bg-primary-soft ${dashed}`}
+                  className={`flex h-28 w-24 flex-col items-center justify-center gap-1 rounded-lg text-xs font-semibold transition-colors ${attach}`}
                 >
                   <Plus className="size-5" />
                   {dict.addSlip}
@@ -211,7 +218,7 @@ export function PaymentPanel({
           <button
             type="button"
             onClick={() => fileInput.current?.click()}
-            className={`rounded-xl bg-primary-soft/60 px-4 py-6 text-sm font-semibold text-primary transition-colors hover:bg-primary-soft ${dashed}`}
+            className={`rounded-xl px-4 py-6 text-sm font-semibold transition-colors ${attach}`}
           >
             + {dict.chooseSlip}
           </button>

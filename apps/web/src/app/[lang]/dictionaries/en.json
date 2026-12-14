@@ -581,6 +581,7 @@
   },
   "cart": {
     "title": "Cart",
+    "tabShops": "Shops",
     "description": "Review your items before checking out.",
     "selectAll": "Select all",
     "selectShop": "Select all from {shop}",

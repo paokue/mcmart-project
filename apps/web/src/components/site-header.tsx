@@ -2,7 +2,7 @@ import type { Locale } from "@talad/shared";
 import { Clapperboard, PackageSearch, ScanLine, Search } from "lucide-react";
 import Link from "next/link";
 import type { Dictionary } from "@/app/[lang]/dictionaries";
-import { AccountMenu } from "./auth/account-menu";
+import { AccountMenu, GuestOnly } from "./auth/account-menu";
 import { BrandLogo } from "./brand-logo";
 import { CartButton } from "./cart/cart-button";
 import { HeaderHeightVar, HideOnFocusRoutes } from "./focus-routes";
@@ -10,6 +10,9 @@ import { LanguageSwitcher } from "./language-switcher";
 import { NotificationBell } from "./notification-bell";
 import { ScrollAwayRow } from "./scroll-away-row";
 import { VoiceSearchButton } from "./search/voice-search-button";
+
+const pillLink =
+  "items-center gap-1.5 rounded-full border border-white/40 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/15";
 
 const iconButton =
   "relative rounded-full p-2 text-primary-foreground transition-colors hover:bg-white/15";
@@ -75,26 +78,23 @@ export function SiteHeader({
 
           {/* Phones: cart and account live in the bottom tab bar (bottom-nav.tsx). */}
           <nav className="ml-auto flex items-center gap-1 md:gap-2">
-            {/* Computers: the video feed (phones have it in the bottom tab bar). */}
-            <Link
-              href={`/${locale}/feed`}
-              className="hidden items-center gap-1.5 rounded-full border border-white/40 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/15 md:flex"
-            >
-              <Clapperboard className="size-5" />
-              {dict.feed}
-            </Link>
             {/* Order tracking: by order number and phone, for buyers and receivers alike. */}
             <Link href={`/${locale}/track`} aria-label={dict.track} title={dict.track} className={`${iconButton} md:hidden`}>
               <PackageSearch className="size-6" />
             </Link>
-            <Link
-              href={`/${locale}/track`}
-              className="hidden items-center gap-1.5 rounded-full border border-white/40 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/15 md:flex"
-            >
-              <PackageSearch className="size-5" />
-              {dict.track}
-            </Link>
-            <CartButton href={`/${locale}/cart`} label={dict.cart} className={`${iconButton} hidden md:block`} />
+            {/* Computers, signed out: videos and order tracking as buttons. Signed in, they move
+                into the profile menu (AccountMenu) to keep the header simple. */}
+            <GuestOnly>
+              <Link href={`/${locale}/feed`} className={`${pillLink} hidden md:flex`}>
+                <Clapperboard className="size-5" />
+                {dict.feed}
+              </Link>
+              <Link href={`/${locale}/track`} className={`${pillLink} hidden md:flex`}>
+                <PackageSearch className="size-5" />
+                {dict.track}
+              </Link>
+            </GuestOnly>
+            <CartButton href={`/${locale}/cart`} label={dict.cart} className={iconButton} />
             {/* Computers: the language is in the profile menu (AccountMenu). */}
             <LanguageSwitcher locale={locale} label={dict.language} className="md:hidden" />
             <NotificationBell
@@ -104,7 +104,7 @@ export function SiteHeader({
               className={iconButton}
             />
             <div className="hidden items-center gap-2 md:flex">
-              <AccountMenu locale={locale} dict={accountDict} languageLabel={dict.language} />
+              <AccountMenu locale={locale} dict={accountDict} languageLabel={dict.language} extraLinks={{ feed: dict.feed, track: dict.track }} />
             </div>
           </nav>
         </div>

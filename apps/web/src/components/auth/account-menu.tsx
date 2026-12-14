@@ -4,13 +4,15 @@ import { formatPhone, type Locale } from "@talad/shared";
 import {
   ChevronDown,
   CircleUser,
+  Clapperboard,
   ExternalLink,
   LogOut,
+  PackageSearch,
   Store,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Dictionary } from "@/app/[lang]/dictionaries";
 import { avatarSrc, initials, SELLER_CENTER_URL, type CustomerProfile } from "@/lib/customer";
 import { LanguageChoice, LanguageSwitcher } from "../language-switcher";
@@ -21,12 +23,20 @@ import { Modal } from "./modal";
 import { useSession } from "./session-provider";
 
 type Dicts = Pick<Dictionary, "auth" | "account">;
+/** Header links that move into the dropdown once signed in. */
+type ExtraLinks = { feed: string; track: string };
+
+/** Shown only to signed-out visitors (hidden while the session loads, so nothing jumps away). */
+export function GuestOnly({ children }: { children: ReactNode }) {
+  const { customer, status } = useSession();
+  return status === "ready" && !customer ? <>{children}</> : null;
+}
 
 /**
  * Header account area (computers): "Sign in" (opens the auth modal) or the customer dropdown,
  * which also holds the language choice. Before signing in, the language select stays beside it.
  */
-export function AccountMenu({ locale, dict, languageLabel }: { locale: Locale; dict: Dicts; languageLabel: string }) {
+export function AccountMenu({ locale, dict, languageLabel, extraLinks }: { locale: Locale; dict: Dicts; languageLabel: string; extraLinks?: ExtraLinks }) {
   const { customer, status, setCustomer } = useSession();
   const router = useRouter();
   const [authOpen, setAuthOpen] = useState(false);
@@ -71,7 +81,7 @@ export function AccountMenu({ locale, dict, languageLabel }: { locale: Locale; d
     );
   }
 
-  return <CustomerDropdown locale={locale} dict={dict} customer={customer} languageLabel={languageLabel} />;
+  return <CustomerDropdown locale={locale} dict={dict} customer={customer} languageLabel={languageLabel} extraLinks={extraLinks} />;
 }
 
 function CustomerDropdown({
@@ -79,11 +89,13 @@ function CustomerDropdown({
   dict,
   customer,
   languageLabel,
+  extraLinks,
 }: {
   locale: Locale;
   dict: Dicts;
   customer: CustomerProfile;
   languageLabel: string;
+  extraLinks?: ExtraLinks;
 }) {
   const [open, setOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -104,7 +116,15 @@ function CustomerDropdown({
   }, [open]);
 
   const firstName = customer.name.split(/\s+/)[0];
-  const items = accountLinks(locale, dict.account);
+  const items = [
+    ...(extraLinks
+      ? [
+          { href: `/${locale}/feed`, label: extraLinks.feed, icon: Clapperboard },
+          { href: `/${locale}/track`, label: extraLinks.track, icon: PackageSearch },
+        ]
+      : []),
+    ...accountLinks(locale, dict.account),
+  ];
 
   return (
     <div ref={root} className="relative">

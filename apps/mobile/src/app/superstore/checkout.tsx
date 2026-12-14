@@ -59,7 +59,7 @@ export default function SuperstoreCheckoutScreen() {
   const [locating, setLocating] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [weekly, setWeekly] = useState(false);
-  const [note, setNote] = useState('');
+  const [removing, setRemoving] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [slips, setSlips] = useState<Slip[]>([]);
   const [picking, setPicking] = useState(false);
@@ -110,6 +110,19 @@ export default function SuperstoreCheckoutScreen() {
     } catch (e) {
       fail(e);
     }
+    requote();
+  }
+
+  /** Takes a line out of the basket; the last one leaves the empty-basket screen. */
+  async function removeLine(id: string) {
+    setRemoving(id);
+    try {
+      await api(`/me/cart/items/${id}`, { method: 'DELETE' });
+      void queryClient.invalidateQueries({ queryKey: CART_KEY });
+    } catch (e) {
+      fail(e);
+    }
+    setRemoving(null);
     requote();
   }
 
@@ -169,7 +182,6 @@ export default function SuperstoreCheckoutScreen() {
           expectedTotal: q.total,
           slipKeys,
           acceptTerms: true,
-          ...(note.trim() && { note: note.trim() }),
         },
       });
       void queryClient.invalidateQueries({ queryKey: CART_KEY });
@@ -222,8 +234,8 @@ export default function SuperstoreCheckoutScreen() {
   const termsError = tried && !accepted ? ss.termsNeeded : null;
   const blocked = !q.enabled || !!basketError || !!addressError || !!slotError || !accepted || slipsMissing || !q.transferAvailable;
   const firstError: Spot | null = basketError ? 'basket' : addressError ? 'address' : slotError ? 'time' : slipsMissing ? 'pay' : !accepted ? 'terms' : null;
-  // A thin red border on a light red card.
-  const bad = (on: unknown) => (on ? { borderColor: theme.sale, borderWidth: 1, backgroundColor: 'rgba(220, 38, 38, 0.08)' } : undefined);
+  // Only a red border: the card keeps its background so the text stays readable.
+  const bad = (on: unknown) => (on ? { borderColor: theme.sale, borderWidth: 1, backgroundColor: theme.card } : undefined);
 
   function pay() {
     if (blocked) {
@@ -252,10 +264,15 @@ export default function SuperstoreCheckoutScreen() {
               <View style={styles.row}>
                 <View style={[styles.thumb, { backgroundColor: theme.backgroundElement }]}>{l.imageUrl && <Image source={l.imageUrl} style={StyleSheet.absoluteFill} contentFit="cover" />}</View>
                 <View style={[styles.flex, styles.gapXs]}>
-                  <ThemedText type="small" numberOfLines={2}>
-                    {l.keepCold ? '❄ ' : ''}
-                    {l.name}
-                  </ThemedText>
+                  <View style={[styles.row, styles.top]}>
+                    <ThemedText type="small" numberOfLines={2} style={styles.flex}>
+                      {l.keepCold ? '❄ ' : ''}
+                      {l.name}
+                    </ThemedText>
+                    <Pressable accessibilityRole="button" accessibilityLabel={ss.remove} disabled={removing === l.id} onPress={() => void removeLine(l.id)} hitSlop={8} style={styles.trash}>
+                      {removing === l.id ? <ActivityIndicator size="small" color={theme.textSecondary} /> : <Icon name="trash" size={17} color={theme.textSecondary} />}
+                    </Pressable>
+                  </View>
                   <ThemedText type="caption" themeColor="textSecondary">
                     {money(l.unitPrice)} {fill(ss.perUnit, { unit: localized(l.unit.name, locale) })}
                     {l.soldByWeight ? ` · ${ss.weighed}` : ''}
@@ -280,7 +297,7 @@ export default function SuperstoreCheckoutScreen() {
                 placeholder={ss.notePlaceholder}
                 placeholderTextColor={theme.textSecondary}
                 maxLength={200}
-                style={[styles.input, { color: theme.text, borderColor: theme.border }]}
+                style={[styles.input, { color: theme.text, borderColor: theme.border }, !(notes[l.id] ?? l.note) && styles.placeholder]}
               />
               <View style={styles.row}>
                 <ThemedText type="caption" themeColor="textSecondary">
@@ -301,16 +318,24 @@ export default function SuperstoreCheckoutScreen() {
 
         <View {...spot('address')}>
         <Card style={[styles.card, bad(addressError)]}>
-          <View style={styles.between}>
-            <Title icon="location">{ss.where}</Title>
+          <View style={styles.row}>
+            <View style={styles.flex}>
+              <Title icon="location">{ss.where}</Title>
+            </View>
+            <Pressable accessibilityRole="button" disabled={locating} onPress={() => void locate()} hitSlop={6} style={[styles.editBtn, { backgroundColor: theme.primarySoft }]}>
+              {locating ? <ActivityIndicator size="small" color={theme.primary} /> : <Icon name={here ? 'check' : 'pin'} size={13} color={theme.primary} />}
+              <ThemedText type="caption" themeColor="primary" style={styles.bold}>
+                {locating ? ss.locating : here ? ss.usingCurrent : ss.useCurrent}
+              </ThemedText>
+            </Pressable>
             {q.address && (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => router.push({ pathname: '/address-form', params: { id: q.address!.id } })}
                 hitSlop={6}
                 style={[styles.editBtn, { backgroundColor: theme.primary }]}>
-                <Icon name="edit" size={18} color="#ffffff" />
-                <ThemedText type="smallBold" style={styles.whiteText}>
+                <Icon name="edit" size={13} color="#ffffff" />
+                <ThemedText type="caption" style={[styles.whiteText, styles.bold]}>
                   {ss.editAddress}
                 </ThemedText>
               </Pressable>
@@ -336,7 +361,6 @@ export default function SuperstoreCheckoutScreen() {
               </ThemedText>
             </Pressable>
           )}
-          <Button label={locating ? ss.locating : here ? `✓ ${ss.usingCurrent}` : ss.useCurrent} icon="pin" variant="outline" size="sm" disabled={locating} onPress={() => void locate()} />
           {addressError && <ErrorText>{addressError}</ErrorText>}
         </Card>
         </View>
@@ -381,36 +405,24 @@ export default function SuperstoreCheckoutScreen() {
           <Card style={[styles.card, bad(slipError)]}>
             <TransferPanel title={ss.payTitle} body={ss.payBody} qrPath={q.transfer.hasQr ? '/me/checkout/payment-qr' : null} amount={q.total} transfer={q.transfer} />
             <Title icon="receipt">{ss.slipTitle}</Title>
-            <SlipPicker picked={current} max={MAX_PAYMENT_SLIPS} busy={picking} onAdd={() => void addSlip()} onRemove={(i) => setSlips((list) => list.filter((s) => s.uri !== current[i]?.uri))} />
+            <SlipPicker tone="yellow" picked={current} max={MAX_PAYMENT_SLIPS} busy={picking} onAdd={() => void addSlip()} onRemove={(i) => setSlips((list) => list.filter((s) => s.uri !== current[i]?.uri))} />
             {slipError && <ErrorText>{slipError}</ErrorText>}
           </Card>
           </View>
         )}
 
-        <Card style={styles.card}>
-          <TextInput
-            value={note}
-            onChangeText={setNote}
-            placeholder={ss.notePlaceholder}
-            placeholderTextColor={theme.textSecondary}
-            maxLength={500}
-            multiline
-            style={[styles.input, styles.textarea, { color: theme.text, borderColor: theme.border }]}
-          />
-        </Card>
-
         {/* The rules, last before paying, in their own colour so nobody misses them. */}
         <View style={styles.rules}>
           <View style={styles.row}>
-            <Icon name="alert" size={20} color="#b45309" />
+            <Icon name="alert" size={15} color="#b45309" />
             <ThemedText type="smallBold" style={styles.rulesText}>
               {ss.rulesTitle}
             </ThemedText>
           </View>
           {[fill(ss.ruleFresh, { cutoff: q.cutoff }), fill(ss.ruleHome, { fee: money(q.redeliveryFee) }), ss.ruleWeight, ss.ruleOnline].map((r, i) => (
             <View key={i} style={styles.ruleRow}>
-              <ThemedText type="small">{['🥬', '🏠', '⚖️', '💳'][i]}</ThemedText>
-              <ThemedText type="small" style={[styles.flex, styles.rulesText]}>
+              <ThemedText type="caption">{['🥬', '🏠', '⚖️', '💳'][i]}</ThemedText>
+              <ThemedText type="caption" style={[styles.flex, styles.rulesText]}>
                 {r}
               </ThemedText>
             </View>
@@ -624,7 +636,9 @@ const styles = StyleSheet.create({
   gapXs: { gap: 2 },
   thumb: { width: 60, height: 60, borderRadius: Radius.sm, overflow: 'hidden' },
   input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: Radius.sm, paddingHorizontal: Spacing.two, paddingVertical: 6, fontSize: 14 },
-  textarea: { minHeight: 60, textAlignVertical: 'top' },
+  placeholder: { fontSize: 12 },
+  top: { alignItems: 'flex-start' },
+  trash: { padding: 2 },
   chips: { gap: Spacing.two },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   toggle: { borderWidth: 1, borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: 6 },
@@ -636,11 +650,11 @@ const styles = StyleSheet.create({
   bold: { fontWeight: '700' },
   select: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, borderRadius: Radius.md, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
   optionRow: { flexDirection: 'row', alignItems: 'center', borderRadius: Radius.md, padding: Spacing.three },
-  rules: { backgroundColor: '#fffbeb', borderRadius: Radius.lg, padding: Spacing.three, gap: Spacing.two },
+  rules: { backgroundColor: '#fffbeb', borderRadius: Radius.lg, borderWidth: 1, borderColor: '#fde68a', padding: Spacing.three - 2, gap: 6 },
   rulesText: { color: '#451a03' },
   agree: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, borderRadius: Radius.md, padding: Spacing.three, marginTop: Spacing.one },
   dim: { opacity: 0.5 },
-  editBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
+  editBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: Spacing.two + 2, paddingVertical: 5 },
   whiteText: { color: '#ffffff' },
   points: { gap: 4, borderRadius: Radius.sm, padding: Spacing.two },
   errorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },

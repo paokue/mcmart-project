@@ -1,12 +1,12 @@
 "use client";
 
 import { formatMoney, MAX_PAYMENT_SLIPS, pinInServiceArea, provinceNames, SUPERSTORE_TEXT, type Locale } from "@talad/shared";
-import { ArrowLeftRight, Check, Clock, LoaderCircle, LocateFixed, MapPin, Plus, Snowflake, SquarePen, TriangleAlert } from "lucide-react";
+import { ArrowLeftRight, Check, Clock, LoaderCircle, LocateFixed, MapPin, Plus, Snowflake, SquarePen, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import type { Dictionary } from "@/app/[lang]/dictionaries";
-import { setCartQuantity, uploadCheckoutSlip } from "@/lib/cart-actions";
+import { removeCartItem, setCartQuantity, uploadCheckoutSlip } from "@/lib/cart-actions";
 import { compressImage } from "@/lib/compress-image";
 import { interpolate, localized } from "@/lib/format";
 import type { AddressItem } from "@/lib/profile";
@@ -47,7 +47,7 @@ export function SuperstoreCheckout({
   const [locating, setLocating] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [weekly, setWeekly] = useState(false);
-  const [note, setNote] = useState("");
+  const [removing, setRemoving] = useState<string | null>(null);
   const [slips, setSlips] = useState<Slip[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
@@ -89,6 +89,17 @@ export function SuperstoreCheckout({
     );
   }
 
+  /** Takes a line out of the basket; the last one leaves the empty-basket screen. */
+  function remove(id: string) {
+    setRemoving(id);
+    void removeCartItem(id).then((res) => {
+      setRemoving(null);
+      if (!res.ok) setError(err(res.error));
+      load();
+      router.refresh();
+    });
+  }
+
   async function pickSlip(original: File) {
     if (!q) return;
     const amount = q.total;
@@ -124,7 +135,6 @@ export function SuperstoreCheckout({
       expectedTotal: q.total,
       slipKeys,
       acceptTerms: true,
-      ...(note.trim() && { note: note.trim() }),
     });
     setPlacing(false);
     if (res.ok) {
@@ -166,8 +176,8 @@ export function SuperstoreCheckout({
   const blocked = !q.enabled || !!basketError || !!addressError || !!slotError || !accepted || slipsMissing || !q.transferAvailable;
   const firstError = basketError ? "ss-basket" : addressError ? "ss-address" : slotError ? "ss-time" : slipsMissing ? "ss-pay" : !accepted ? "ss-terms" : null;
   const card = "flex scroll-mt-24 flex-col gap-3 rounded-2xl p-4 shadow-[0_1px_3px_rgb(0_0_0/0.08)]";
-  // A thin red border on a light red card.
-  const bad = (on: unknown) => (on ? "bg-red-50 ring-1 ring-red-400 dark:bg-red-950/40 dark:ring-red-500/70" : "bg-card");
+  // Only a red border: the card keeps its normal background so the text stays readable.
+  const bad = (on: unknown) => (on ? "bg-card ring-1 ring-red-500" : "bg-card");
 
   function pay() {
     if (blocked) {
@@ -177,6 +187,7 @@ export function SuperstoreCheckout({
     }
     void place();
   }
+  const small = "flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold disabled:opacity-60";
   const field = "h-11 rounded-xl bg-muted px-3 text-sm outline-none focus:ring-2 focus:ring-primary/40";
   const pill = (active: boolean) => `rounded-full px-3 py-1 ${active ? "bg-primary font-semibold text-white" : "bg-muted hover:brightness-95"}`;
   const daySlots = q.days.find((d) => d.day === sel?.day)?.slots ?? [];
@@ -185,7 +196,7 @@ export function SuperstoreCheckout({
     <>
     <div className={`mx-auto grid max-w-6xl gap-5 px-4 py-6 lg:grid-cols-[1fr_22rem] ${loading ? "opacity-90" : ""}`}>
       <div className="flex min-w-0 flex-col gap-4">
-        <h1 className="text-2xl font-bold">{ss.checkout}</h1>
+        <h1 className="text-lg font-bold sm:text-xl">{ss.checkout}</h1>
         {!q.enabled && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{ss.closedNow}</p>}
 
         <section id="ss-basket" className={`${card} ${bad(basketError)}`}>
@@ -195,10 +206,22 @@ export function SuperstoreCheckout({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {l.imageUrl ? <img src={l.imageUrl} alt="" className="size-16 rounded-lg object-cover" /> : <span className="size-16 rounded-lg bg-muted" />}
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="flex items-center gap-1 font-medium">
-                    {l.keepCold && <Snowflake className="size-4 text-sky-600" />}
-                    {l.name}
-                  </span>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="flex items-center gap-1 font-medium">
+                      {l.keepCold && <Snowflake className="size-4 text-sky-600" />}
+                      {l.name}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={removing === l.id}
+                      onClick={() => remove(l.id)}
+                      aria-label={ss.remove}
+                      title={ss.remove}
+                      className="-mt-1 -mr-1 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                    >
+                      {removing === l.id ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                    </button>
+                  </div>
                   <span className="text-xs text-muted-foreground">
                     {money(l.unitPrice)} {interpolate(ss.perUnit, { unit: localized(l.unit.name, locale) })}
                     {l.soldByWeight && ` · ${ss.weighed}`}
@@ -221,7 +244,7 @@ export function SuperstoreCheckout({
                 maxLength={200}
                 placeholder={ss.notePlaceholder}
                 onBlur={(e) => e.target.value !== (l.note ?? "") && void updateSuperstoreLine(l.id, { note: e.target.value })}
-                className="h-9 rounded-lg bg-muted px-3 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+                className="h-9 rounded-lg bg-muted px-3 text-sm outline-none placeholder:text-xs focus:ring-2 focus:ring-primary/40"
               />
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="text-muted-foreground">{ss.ifSoldOut}</span>
@@ -238,18 +261,18 @@ export function SuperstoreCheckout({
         </section>
 
         <section id="ss-address" className={`${card} ${bad(addressError)}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 font-semibold">
-              <MapPin className="size-5 text-primary" />
+          <div className="flex items-center gap-2">
+            <h2 className="flex min-w-0 flex-1 items-center gap-2 font-semibold">
+              <MapPin className="size-5 shrink-0 text-primary" />
               {ss.where}
             </h2>
+            <button type="button" disabled={locating} onClick={locate} className={`${small} bg-primary-soft text-primary hover:brightness-95`}>
+              {locating ? <LoaderCircle className="size-3.5 animate-spin" /> : here ? <Check className="size-3.5" /> : <LocateFixed className="size-3.5" />}
+              {locating ? ss.locating : here ? ss.usingCurrent : ss.useCurrent}
+            </button>
             {q.address && (
-              <button
-                type="button"
-                onClick={() => setAddressModal("edit")}
-                className="flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-white hover:opacity-90"
-              >
-                <SquarePen className="size-5" />
+              <button type="button" onClick={() => setAddressModal("edit")} className={`${small} bg-primary text-white hover:opacity-90`}>
+                <SquarePen className="size-3.5" />
                 {ss.editAddress}
               </button>
             )}
@@ -269,15 +292,11 @@ export function SuperstoreCheckout({
             </button>
           )}
           {!q.address && (
-            <button type="button" onClick={() => setAddressModal("new")} className="flex h-10 w-fit items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-white hover:opacity-90">
-              <Plus className="size-5" />
+            <button type="button" onClick={() => setAddressModal("new")} className={`${small} w-fit bg-primary text-white hover:opacity-90`}>
+              <Plus className="size-3.5" />
               {ss.addAddress}
             </button>
           )}
-          <button type="button" disabled={locating} onClick={locate} className="flex h-10 w-fit items-center gap-2 rounded-full bg-primary-soft px-4 text-sm font-semibold text-primary hover:brightness-95">
-            {locating ? <LoaderCircle className="size-4 animate-spin" /> : here ? <Check className="size-4" /> : <LocateFixed className="size-4" />}
-            {locating ? ss.locating : here ? ss.usingCurrent : ss.useCurrent}
-          </button>
           {addressError && <ErrorText>{addressError}</ErrorText>}
         </section>
 
@@ -312,7 +331,6 @@ export function SuperstoreCheckout({
           {slotError && <ErrorText>{slotError}</ErrorText>}
         </section>
 
-        <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} placeholder={ss.notePlaceholder} className="rounded-2xl bg-card p-3 text-sm shadow-[0_1px_3px_rgb(0_0_0/0.08)] outline-none focus:ring-2 focus:ring-primary/40" />
       </div>
 
       <aside className="flex flex-col gap-4 lg:sticky lg:top-24 lg:self-start">
@@ -344,17 +362,18 @@ export function SuperstoreCheckout({
             onRemoveSlip={(i) => setSlips((list) => list.filter((s) => s.preview !== current[i]?.preview))}
             dict={dict}
             soft
+            slipTone="yellow"
           />
           {slipError && <div className="px-4 pb-3"><ErrorText>{slipError}</ErrorText></div>}
           </div>
         )}
         {/* The rules, right before paying, in their own colour so nobody misses them. */}
-        <section className="flex flex-col gap-3 rounded-2xl bg-amber-50 p-4 text-amber-950 dark:bg-amber-950/50 dark:text-amber-50">
-          <h2 className="flex items-center gap-2 font-bold">
-            <TriangleAlert className="size-5 text-amber-600" />
+        <section className="flex flex-col gap-2.5 rounded-2xl bg-amber-50 p-4 text-amber-950 ring-1 ring-amber-200">
+          <h2 className="flex items-center gap-1.5 text-sm font-bold">
+            <TriangleAlert className="size-4 text-amber-600" />
             {ss.rulesTitle}
           </h2>
-          <ul className="flex flex-col gap-2 text-sm">
+          <ul className="flex flex-col gap-1.5 text-xs leading-5">
             {[interpolate(ss.ruleFresh, { cutoff: q.cutoff }), interpolate(ss.ruleHome, { fee: money(q.redeliveryFee) }), ss.ruleWeight, ss.ruleOnline].map((r, i) => (
               <li key={i} className="flex gap-2">
                 <span aria-hidden>{["🥬", "🏠", "⚖️", "💳"][i]}</span>
@@ -365,7 +384,7 @@ export function SuperstoreCheckout({
         </section>
         <label
           id="ss-terms"
-          className={`flex scroll-mt-24 cursor-pointer items-center gap-3 rounded-2xl p-4 font-bold shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition ${accepted ? "bg-primary text-white" : termsError ? "bg-red-50 text-red-900 ring-1 ring-red-400 dark:bg-red-950/40 dark:text-red-100 dark:ring-red-500/70" : "bg-card hover:bg-muted"}`}
+          className={`flex scroll-mt-24 cursor-pointer items-center gap-3 rounded-2xl p-4 font-bold shadow-[0_1px_3px_rgb(0_0_0/0.08)] transition ${accepted ? "bg-primary text-white" : termsError ? "bg-card ring-1 ring-red-500" : "bg-card hover:bg-muted"}`}
         >
           <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="size-5 accent-white" />
           {ss.acceptAll}

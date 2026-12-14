@@ -9,6 +9,7 @@ import type { Dictionary } from "@/app/[lang]/dictionaries";
 import type { ProductVariantOption } from "@/lib/api";
 import { bulkPrice, bulkRows, type BulkPricing } from "@/lib/bulk-price";
 import { addToCart } from "@/lib/cart-actions";
+import { flyToCart } from "@/lib/fly-to-cart";
 import { SELLER_CENTER_URL } from "@/lib/customer";
 import { formatPriceRange, interpolate } from "@/lib/format";
 import { useSession } from "../auth/session-provider";
@@ -33,6 +34,7 @@ export function ProductPurchase({
   stock,
   options,
   variants,
+  imageUrl = null,
 }: {
   productId: string;
   shopId: string;
@@ -53,6 +55,8 @@ export function ProductPurchase({
   /** What the variants differ by; each gets its own row of choices (Colour, Size…). */
   options: { name: string; values: string[] }[];
   variants: ProductVariantOption[];
+  /** The main photo: flies to the cart icon when added. */
+  imageUrl?: string | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -108,7 +112,7 @@ export function ProductPurchase({
     );
 
   /** "cart": add and stay; "buy": add and go straight to checkout with just this line. */
-  function add(mode: "cart" | "buy") {
+  function add(mode: "cart" | "buy", from?: HTMLElement) {
     // Guests must sign in before buying (§1), then come back to this product.
     if (!customer) {
       router.push(`/${locale}/login?next=${encodeURIComponent(pathname)}`);
@@ -128,7 +132,10 @@ export function ProductPurchase({
       }
       setCartCount(res.count);
       if (mode === "buy") router.push(`/${locale}/checkout?items=${res.itemId}`);
-      else setFeedback({ ok: true, message: cartDict.added });
+      else {
+        flyToCart(from ?? null, imageUrl);
+        setFeedback({ ok: true, message: cartDict.added });
+      }
     });
   }
 
@@ -284,7 +291,7 @@ export function ProductPurchase({
         <button
           type="button"
           disabled={!canBuy || pending}
-          onClick={() => add("cart")}
+          onClick={(e) => add("cart", e.currentTarget)}
           className="flex h-12 items-center justify-center gap-2 rounded-full border-2 border-primary px-4 text-sm font-semibold text-primary transition-colors hover:bg-primary-soft disabled:border-border disabled:bg-muted disabled:text-muted-foreground sm:h-14 sm:text-base"
         >
           {busy === "cart" ? <LoaderCircle className="size-5 animate-spin" /> : <ShoppingCart className="size-5" />}

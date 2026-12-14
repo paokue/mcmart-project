@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import type { Dictionary } from "@/app/[lang]/dictionaries";
 import { Avatar } from "./auth/account-menu";
 import { useSession } from "./auth/session-provider";
+import { jump } from "./cart/cart-button";
 
 /** Pages with their own bar pinned to the bottom (product: add to cart / buy now; chat composer) skip the tab bar. */
 const HIDDEN_ON = [/^\/p\//, /^\/chat\/?$/, /^\/messages\/(?!new\b)[^/]+\/?$/];
@@ -73,7 +74,7 @@ export function BottomNav({ locale, dict }: { locale: Locale; dict: Dictionary["
                   active ? "text-primary" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <span className="relative">
+                <span className="relative" {...(href === "/cart" && { "data-cart-target": "" })}>
                   {avatar && customer ? (
                     <Avatar
                       customer={customer}
@@ -83,7 +84,7 @@ export function BottomNav({ locale, dict }: { locale: Locale; dict: Dictionary["
                     <Icon className="size-6" strokeWidth={active ? 2.5 : 2.25} />
                   )}
                   {!!badge && (
-                    <span className="absolute -right-2.5 -top-1.5 min-w-4.5 rounded-full bg-sale px-1 text-center text-[10px] font-semibold leading-4.5 tabular-nums text-white">
+                    <span className={`absolute -right-2.5 -top-1.5 min-w-4.5 rounded-full bg-sale px-1 text-center text-[10px] font-semibold leading-4.5 tabular-nums text-white ${jump}`}>
                       {badge > 99 ? "99+" : badge}
                     </span>
                   )}
