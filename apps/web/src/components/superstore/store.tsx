@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { addToCart } from "@/lib/cart-actions";
 import { interpolate, localized } from "@/lib/format";
-import { dayLabel, timeLeft, type SuperstoreHome, type SuperstoreProduct } from "@/lib/superstore";
+import { dayLabel, mainCategory, timeLeft, type SuperstoreHome, type SuperstoreProduct } from "@/lib/superstore";
 import { addBasket, buyAgain, fillWeekly } from "@/lib/superstore-actions";
 import { useSession } from "../auth/session-provider";
 
@@ -30,6 +30,7 @@ export function SuperstoreStore({
   weekly: string | null;
 }) {
   const ss = SUPERSTORE_TEXT[locale];
+  const main = mainCategory(home.categories, category);
   const router = useRouter();
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -151,9 +152,17 @@ export function SuperstoreStore({
       <nav className="flex gap-2 overflow-x-auto pb-1" aria-label={ss.items}>
         <Chip href={`/${locale}/superstore`} active={!category} label={ss.all} />
         {home.categories.map((c) => (
-          <Chip key={c.id} href={`/${locale}/superstore?category=${c.id}`} active={category === c.id} label={localized(c.name, locale)} />
+          <Chip key={c.id} href={`/${locale}/superstore?category=${c.id}`} active={main?.id === c.id} label={localized(c.name, locale)} />
         ))}
       </nav>
+      {main && main.children.length > 0 && (
+        <nav className="-mt-3 flex gap-2 overflow-x-auto pb-1" aria-label={localized(main.name, locale)}>
+          <Chip small href={`/${locale}/superstore?category=${main.id}`} active={category === main.id} label={ss.all} />
+          {main.children.map((c) => (
+            <Chip small key={c.id} href={`/${locale}/superstore?category=${c.id}`} active={category === c.id} label={localized(c.name, locale)} />
+          ))}
+        </nav>
+      )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {products.map((p) => (
           <Tile key={p.id} p={p} locale={locale} shopSlug={home.shop.slug} signedIn={signedIn} onLogin={login} />
@@ -183,9 +192,16 @@ export function SuperstoreStore({
   );
 }
 
-function Chip({ href, active, label }: { href: string; active: boolean; label: string }) {
+function Chip({ href, active, label, small }: { href: string; active: boolean; label: string; small?: boolean }) {
+  const look = small
+    ? active
+      ? "border-primary bg-primary/10 font-semibold text-primary"
+      : "border-border bg-card hover:text-primary"
+    : active
+      ? "bg-primary font-semibold text-white"
+      : "bg-card shadow-[0_1px_3px_rgb(0_0_0/0.08)] hover:text-primary";
   return (
-    <Link href={href} scroll={false} className={`shrink-0 rounded-full px-4 py-1.5 text-sm transition ${active ? "bg-primary font-semibold text-white" : "bg-card shadow-[0_1px_3px_rgb(0_0_0/0.08)] hover:text-primary"}`}>
+    <Link href={href} scroll={false} className={`shrink-0 rounded-full text-sm transition ${small ? "border px-3 py-1" : "px-4 py-1.5"} ${look}`}>
       {label}
     </Link>
   );

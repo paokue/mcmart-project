@@ -1063,6 +1063,8 @@ export const en = {
     name: 'Name',
     description: 'Description',
     category: 'Category',
+    allCategories: 'All categories',
+    manageCategories: 'Add or edit categories and subcategories',
     unit: 'Unit',
     price: 'Price',
     compareAt: 'Was (optional)',

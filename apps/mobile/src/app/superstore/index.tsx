@@ -17,7 +17,7 @@ import { api, ApiError, localized } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { money } from '@/lib/format';
 import { fill } from '@/lib/i18n';
-import { dayLabel, superstoreError, timeLeft, useSuperstoreI18n, type SuperstoreHome, type SuperstoreProduct } from '@/lib/superstore';
+import { dayLabel, mainCategory, superstoreError, timeLeft, useSuperstoreI18n, type SuperstoreHome, type SuperstoreProduct } from '@/lib/superstore';
 
 /**
  * MC Superstore: fresh food bought at the market for everyone at once. The countdown to the
@@ -38,6 +38,7 @@ export default function SuperstoreScreen() {
     queryKey: ['superstore', 'products', category],
     queryFn: () => api<{ items: SuperstoreProduct[] }>(`/superstore/products?pageSize=60${category ? `&categoryId=${category}` : ''}`),
   });
+  const main = mainCategory(home.data?.categories ?? [], category);
   const cart = useCart();
   const shopId = home.data?.shop.id;
   const lines = cart.data?.shops.find((s) => s.shop.id === shopId)?.items ?? [];
@@ -169,9 +170,17 @@ export default function SuperstoreScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hRow}>
           <Pill label={ss.all} selected={category === null} onPress={() => setCategory(null)} />
           {h.categories.map((c) => (
-            <Pill key={c.id} label={localized(c.name, locale)} selected={category === c.id} onPress={() => setCategory(c.id)} />
+            <Pill key={c.id} label={localized(c.name, locale)} selected={main?.id === c.id} onPress={() => setCategory(c.id)} />
           ))}
         </ScrollView>
+        {main && main.children.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hRow}>
+            <Pill label={ss.all} selected={category === main.id} onPress={() => setCategory(main.id)} />
+            {main.children.map((c) => (
+              <Pill key={c.id} label={localized(c.name, locale)} selected={category === c.id} onPress={() => setCategory(c.id)} />
+            ))}
+          </ScrollView>
+        )}
         {products.isPending ? (
           <Loading />
         ) : (

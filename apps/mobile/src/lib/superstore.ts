@@ -27,12 +27,28 @@ export interface SuperstoreProduct {
   group: { tiers: GroupTier[]; ordered: number; price: number; next: (GroupTier & { more: number }) | null } | null;
 }
 
+export interface SuperstoreCategory {
+  id: string;
+  slug: string;
+  name: L10n;
+  iconUrl: string | null;
+  productCount: number;
+  children: { id: string; slug: string; name: L10n; iconUrl: string | null; productCount: number }[];
+}
+
+/** The main category a chosen category id belongs to (itself, or its parent). */
+export function mainCategory(categories: SuperstoreCategory[], id: string | null): SuperstoreCategory | null {
+  if (!id) return null;
+  return categories.find((c) => c.id === id || c.children.some((ch) => ch.id === id)) ?? null;
+}
+
 export interface SuperstoreHome {
   shop: { id: string; slug: string; name: string };
   enabled: boolean;
   rules: { minOrder: number; cutoff: string; freeDeliveryOver: number | null; redeliveryFee: number; claimHours: number; phone: string | null; slots: { id: string; label: string }[]; serviceArea: string[] | null };
   next: { day: string; cutoffAt: string } | null;
-  categories: { id: string; slug: string; name: L10n; iconUrl: string | null; productCount: number }[];
+  /** Main categories (Food, Clothes…), each with its subcategories (Meat, Fruit…). */
+  categories: SuperstoreCategory[];
   baskets: { id: string; name: string; nameEn: string | null; description: string | null; imageUrl: string | null; items: { productId: string; name: string; quantity: number; price: number }[]; total: number }[];
   groupDeals: SuperstoreProduct[];
 }

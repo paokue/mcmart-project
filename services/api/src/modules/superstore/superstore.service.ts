@@ -32,6 +32,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { slipPrefix, tellAdminsToCheck } from '../orders/payment-slips.service.js';
 import { PlatformAccountService } from '../orders/platform-account.service.js';
 import { dayOf, dbDate, SuperstoreCore } from './superstore-core.service.js';
+import { categoryTree, inCategory } from './superstore-categories.js';
 
 /** Photos a customer sends with a freshness claim (served to admins only). */
 export const claimPrefix = (customerId: string) => filePrefix(`c-${customerId}/superstore/`, 'claim');
@@ -123,12 +124,15 @@ export class SuperstoreService {
     };
   }
 
+  /** Main categories with products, each with its subcategories (Food → Meat, Fruit…). */
   private async categories(shopId: string) {
     const counts = await this.prisma.product.groupBy({ by: ['categoryId'], where: { shopId, status: 'PUBLISHED' }, _count: { _all: true } });
     if (!counts.length) return [];
-    const rows = await this.prisma.category.findMany({ where: { id: { in: counts.map((c) => c.categoryId) } }, select: { id: true, slug: true, name: true, iconUrl: true, imageUrl: true, sortOrder: true } });
-    const n = new Map(counts.map((c) => [c.categoryId, c._count._all]));
-    return rows.sort((a, b) => a.sortOrder - b.sortOrder).map((c) => ({ id: c.id, slug: c.slug, name: c.name, iconUrl: c.iconUrl, imageUrl: c.imageUrl, productCount: n.get(c.id) ?? 0 }));
+    const select = { id: true, parentId: true, slug: true, name: true, iconUrl: true, imageUrl: true, sortOrder: true } as const;
+    const used = await this.prisma.category.findMany({ where: { id: { in: counts.map((c) => c.categoryId) } }, select });
+    const parentIds = [...new Set(used.map((c) => c.parentId).filter((id): id is string => !!id && !used.some((u) => u.id === id)))];
+    const parents = parentIds.length ? await this.prisma.category.findMany({ where: { id: { in: parentIds } }, select }) : [];
+    return categoryTree([...parents, ...used], new Map(counts.map((c) => [c.categoryId, c._count._all])));
   }
 
   /** Superstore's products, with weighed / cold flags and how close each group price is. */
@@ -140,7 +144,7 @@ export class SuperstoreService {
     const where: Prisma.ProductWhereInput = {
       shopId: shop.id,
       status: 'PUBLISHED',
-      ...(q.categoryId && { categoryId: q.categoryId }),
+      ...(q.categoryId && inCategory(q.categoryId)),
       ...(term && { name: { contains: term, mode: 'insensitive' } }),
       ...(q.deals && { NOT: [{ groupTiers: { equals: Prisma.AnyNull } }] }),
     };

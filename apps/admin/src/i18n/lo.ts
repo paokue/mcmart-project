@@ -1065,6 +1065,8 @@ export const lo: Dict = {
     name: 'ຊື່',
     description: 'ລາຍລະອຽດ',
     category: 'ໝວດໝູ່',
+    allCategories: 'ທຸກໝວດໝູ່',
+    manageCategories: 'ເພີ່ມ ຫຼື ແກ້ໄຂ ໝວດໝູ່ ແລະ ໝວດໝູ່ຍ່ອຍ',
     unit: 'ຫົວໜ່ວຍ',
     price: 'ລາຄາ',
     compareAt: 'ລາຄາເດີມ (ບໍ່ບັງຄັບ)',

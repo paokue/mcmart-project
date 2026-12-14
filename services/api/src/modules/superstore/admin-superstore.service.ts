@@ -26,6 +26,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { moveOrder, returnPoints } from '../orders/order-transitions.js';
 import { dayOf, dbDate, refundAsPoints, SuperstoreCore } from './superstore-core.service.js';
 import type { SuperstoreResult } from './superstore.dto.js';
+import { inCategory } from './superstore-categories.js';
 
 export interface SuperstoreProductInput {
   name: string;
@@ -120,7 +121,7 @@ export class AdminSuperstoreService {
     const term = q.q?.trim();
     const where: Prisma.ProductWhereInput = {
       shopId: shop.id,
-      ...(q.categoryId && { categoryId: q.categoryId }),
+      ...(q.categoryId && { AND: [inCategory(q.categoryId)] }),
       ...(q.status === 'published' ? { status: 'PUBLISHED' } : q.status === 'hidden' ? { status: { not: 'PUBLISHED' } } : {}),
       ...(term && { OR: [{ name: { contains: term, mode: 'insensitive' } }, { sku: { contains: term, mode: 'insensitive' } }] }),
     };

@@ -10,6 +10,7 @@ import { Textarea } from '@talad/ui/components/textarea'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Carrot, ExternalLink, Eye, EyeOff, ImagePlus, LoaderCircle, Pencil, Plus, ShoppingBasket, Snowflake, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { FlagBadge } from '@/components/badges'
 import { Field } from '@/components/field'
@@ -84,12 +85,15 @@ export function SuperstoreProductsPage() {
   const { params, set, page } = useUrlParams()
   const q = params.get('q') ?? ''
   const status = params.get('status') === 'published' || params.get('status') === 'hidden' ? (params.get('status') as 'published' | 'hidden') : 'all'
+  const categoryId = params.get('category') ?? ''
+  const { categories } = useCatalog()
   const [search, setSearch] = useSearchParamInput(q, set)
   const queryClient = useQueryClient()
   const query = new URLSearchParams({ page: String(page) })
   if (q) query.set('q', q)
   if (status !== 'all') query.set('status', status)
-  const list = useQuery({ queryKey: ['admin', 'superstore', 'products', { q, status, page }], queryFn: () => api<ProductList>(`/admin/superstore/products?${query}`), placeholderData: keepPreviousData })
+  if (categoryId) query.set('categoryId', categoryId)
+  const list = useQuery({ queryKey: ['admin', 'superstore', 'products', { q, status, categoryId, page }], queryFn: () => api<ProductList>(`/admin/superstore/products?${query}`), placeholderData: keepPreviousData })
   const [editing, setEditing] = useState<Editing | null>(null)
   const [prices, setPrices] = useState<Record<string, { price?: string; rewardPoints?: string }>>({})
   const [saving, setSaving] = useState(false)
@@ -174,7 +178,18 @@ export function SuperstoreProductsPage() {
             active={status}
             onSelect={(k) => set({ status: k === 'all' ? undefined : k, page: undefined })}
           />
-          <SearchBox value={search} onChange={setSearch} placeholder={t.common.search} />
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <select aria-label={t.superstore.category} className={`${select} sm:w-56`} value={categoryId} onChange={(e) => set({ category: e.target.value || undefined, page: undefined })}>
+              <option value="">{t.superstore.allCategories}</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {'— '.repeat(c.depth)}
+                  {localized(c.name, locale)}
+                </option>
+              ))}
+            </select>
+            <SearchBox value={search} onChange={setSearch} placeholder={t.common.search} />
+          </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/50 p-3 text-sm">
           <span>
@@ -332,6 +347,9 @@ function ProductDialog({ value, onClose }: { value: Editing; onClose: () => void
                 </option>
               ))}
             </select>
+            <Link to="/categories" target="_blank" className="text-xs text-primary hover:underline">
+              {t.superstore.manageCategories}
+            </Link>
           </Field>
           <Field id="ss-unit" label={t.superstore.unit} required>
             <select id="ss-unit" className={select} value={v.unitId} onChange={(e) => patch({ unitId: e.target.value })}>
