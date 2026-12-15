@@ -20,6 +20,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { CUSTOMER_LIMITS } from '@talad/shared';
 import type { Customer } from '../../generated/prisma/client.js';
 import { CurrentCustomer, CustomerAuthGuard } from '../auth/customer-auth.guard.js';
+import { AccountDeletionService } from './account-deletion.service.js';
 import { AddressesService } from './addresses.service.js';
 import { BankAccountsService } from './bank-accounts.service.js';
 import { AddressDto, BankAccountDto, ProfileDto } from './dto/customer-profile.dto.js';
@@ -128,7 +129,20 @@ export class BankAccountsController {
 @UseGuards(CustomerAuthGuard)
 @Controller('me')
 export class ProfileController {
-  constructor(private readonly profile: ProfileService) {}
+  constructor(
+    private readonly profile: ProfileService,
+    private readonly deletion: AccountDeletionService,
+  ) {}
+
+  /**
+   * Deletes the signed-in account for good (see AccountDeletionService). 409 OWNS_SHOP or
+   * OPEN_ORDERS when it can't be deleted yet.
+   */
+  @Delete()
+  @HttpCode(200)
+  deleteAccount(@CurrentCustomer() c: Customer) {
+    return this.deletion.delete(c.id);
+  }
 
   @Put('profile')
   update(@CurrentCustomer() c: Customer, @Body() dto: ProfileDto) {

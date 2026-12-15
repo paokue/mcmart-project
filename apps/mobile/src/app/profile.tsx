@@ -3,7 +3,7 @@ import { Icon } from '@/components/icon';
 import { formatPhone } from '@talad/shared';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -22,10 +22,11 @@ import { shrinkPhoto } from '@/lib/shrink-photo';
 export default function ProfileScreen() {
   const theme = useTheme();
   const { t, locale } = useI18n();
-  const { customer, updateCustomer } = useAuth();
+  const { customer, updateCustomer, signOut } = useAuth();
+  const router = useRouter();
   const [name, setName] = useState(customer?.name ?? '');
   const [email, setEmail] = useState(customer?.email ?? '');
-  const [busy, setBusy] = useState<'save' | 'photo' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'photo' | 'delete' | null>(null);
   if (!customer) return null;
   const photo = avatarSrc(customer);
   const initials = customer.name
@@ -70,6 +71,27 @@ export default function ProfileScreen() {
     } catch (e) {
       fail(e);
     } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Google Play requires deleting the account from inside the app. Two steps: warning, then confirm. */
+  function askDelete() {
+    Alert.alert(t.acct.accountDeleteTitle, t.acct.accountDeleteBody, [
+      { text: t.acct.cancel, style: 'cancel' },
+      { text: t.acct.accountDeleteConfirm, style: 'destructive', onPress: () => void deleteAccount() },
+    ]);
+  }
+
+  async function deleteAccount() {
+    setBusy('delete');
+    try {
+      await api('/me', { method: 'DELETE' });
+      await signOut();
+      router.replace('/');
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      Alert.alert(code === 'OWNS_SHOP' ? t.acct.accountDeleteOwnsShop : code === 'OPEN_ORDERS' ? t.acct.accountDeleteOpenOrders : t.acct.accountDeleteFailed);
       setBusy(null);
     }
   }
@@ -163,6 +185,25 @@ export default function ProfileScreen() {
             </View>
           ))}
         </Card>
+
+        <Card style={styles.card}>
+          <View style={styles.flex}>
+            <ThemedText type="smallBold">{t.acct.accountDelete}</ThemedText>
+            <ThemedText type="caption" themeColor="textSecondary">
+              {t.acct.accountDeleteHint}
+            </ThemedText>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy === 'delete'}
+            onPress={askDelete}
+            style={({ pressed }) => [styles.smallButton, styles.deleteButton, { borderColor: theme.sale }, (pressed || busy === 'delete') && styles.pressed]}>
+            {busy === 'delete' ? <ActivityIndicator size="small" color={theme.sale} /> : <Icon name="trash" size={15} color={theme.sale} />}
+            <ThemedText type="caption" themeColor="sale" style={styles.bold}>
+              {t.acct.accountDelete}
+            </ThemedText>
+          </Pressable>
+        </Card>
       </ScrollView>
     </KeyboardAvoid>
   );
@@ -184,4 +225,5 @@ const styles = StyleSheet.create({
   methodsTitle: { padding: Spacing.three, paddingBottom: Spacing.two },
   method: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two + 2, borderTopWidth: StyleSheet.hairlineWidth },
   connected: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  deleteButton: { alignSelf: 'flex-start' },
 });

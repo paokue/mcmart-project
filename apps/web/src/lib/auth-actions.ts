@@ -128,6 +128,28 @@ export async function socialSignIn(
   return finish(await post<SignInOrChallenge>(`/auth/customer/${provider}`, { idToken, name }));
 }
 
+/** Deletes the signed-in account for good, then forgets the session (see DELETE /me). */
+export async function deleteAccount(): Promise<{ ok: true } | { ok: false; error: "OWNS_SHOP" | "OPEN_ORDERS" | "generic" }> {
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  if (!token) return { ok: false, error: "generic" };
+  try {
+    const res = await fetch(`${API_URL}/me`, {
+      method: "DELETE",
+      headers: { ...(await clientHeaders()), Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const code = ((await res.json().catch(() => null)) as { code?: string } | null)?.code;
+      return { ok: false, error: code === "OWNS_SHOP" || code === "OPEN_ORDERS" ? code : "generic" };
+    }
+  } catch {
+    return { ok: false, error: "generic" };
+  }
+  store.delete(SESSION_COOKIE);
+  return { ok: true };
+}
+
 export async function logout(): Promise<void> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;

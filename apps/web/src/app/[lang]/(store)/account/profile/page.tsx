@@ -2,6 +2,7 @@ import { formatPhone, dateFormatter } from "@talad/shared";
 import { CheckCircle2, ExternalLink, Store } from "lucide-react";
 import Link from "next/link";
 import type { Metadata } from "next";
+import { DeleteAccountButton } from "@/components/account/delete-account";
 import { PageHeading } from "@/components/account/page-heading";
 import { ProfileEditor } from "@/components/account/profile-editor";
 import { SELLER_CENTER_URL } from "@/lib/customer";
@@ -108,6 +109,8 @@ export default async function ProfilePage() {
           ))}
         </ul>
       </section>
+
+      <DeleteAccountButton locale={locale} dict={{ auth, account: dict }} />
     </>
   );
 }
