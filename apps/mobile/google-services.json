@@ -33,6 +33,35 @@
           ]
         }
       }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:118238164275:android:464668bff2dadf07da3a46",
+        "android_client_info": {
+          "package_name": "app.mcmart.shop"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "118238164275-3birgsge94n24ggf3rs9jdmd68db6h1b.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB3txPvdGPYNqFk409EXBQmU-MQvpXOtB8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "118238164275-3birgsge94n24ggf3rs9jdmd68db6h1b.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
     }
   ],
   "configuration_version": "1"
