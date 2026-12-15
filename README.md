@@ -354,6 +354,7 @@ Every app reads its own env file. The `.env.example` files list every value with
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`                                         | optional    | Smart chat-bot replies, shopping assistant, photo-search keywords. Without a key the bot uses built-in replies |
 | `IMAGE_SEARCH_ENABLED`, `MODEL_CACHE_DIR`                                      |             | Photo search downloads a ~90 MB model once into `MODEL_CACHE_DIR`                                              |
 | `TELBIZ_CLIENT_ID`, `TELBIZ_SECRETKEY`                                         | optional    | Telbiz SMS gateway for sign-in codes. Without them, codes are only written to the API log                      |
+| `REVIEW_PHONE`, `REVIEW_OTP`                                                   | optional    | Store-review test number: it always gets the 6-digit code `REVIEW_OTP` and no SMS is sent. Empty: off          |
 | `GOOGLE_CLIENT_ID`, `APPLE_CLIENT_ID`                                          | optional    | Social sign-in audiences (comma-separated for web + mobile)                                                    |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`                                      |             | The first Super Admin created by the seed                                                                      |
 | `MEILI_URL`, `MEILI_MASTER_KEY`                                                | optional    | Reserved for search; not used yet                                                                              |

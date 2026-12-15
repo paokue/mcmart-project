@@ -5,6 +5,7 @@ import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import type { Env } from '../../config/env.validation.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { authError } from './auth-errors.js';
+import { reviewLogin } from './review-login.js';
 
 const CODE_TTL_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
@@ -45,7 +46,8 @@ export class OtpService {
       throw new HttpException(authError('OTP_DAILY_LIMIT', 'Too many codes for this number today, try again tomorrow'), HttpStatus.TOO_MANY_REQUESTS);
     }
 
-    const code = String(randomInt(0, 10 ** OTP_LENGTH)).padStart(OTP_LENGTH, '0');
+    const review = reviewLogin(this.config);
+    const code = review?.phone === phone ? review.code : String(randomInt(0, 10 ** OTP_LENGTH)).padStart(OTP_LENGTH, '0');
     const expiresAt = new Date(Date.now() + CODE_TTL_MS);
     await this.prisma.$transaction([
       this.prisma.oneTimeCode.updateMany({

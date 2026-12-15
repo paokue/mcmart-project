@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "app.mcmart.shop",
-      "versionCode": 7,
+      "versionCode": 8,
       "adaptiveIcon": {
         "backgroundColor": "#0a6d17",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -34,7 +34,12 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ],
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO"
+      ]
     },
     "web": {
       "output": "static",
@@ -93,9 +98,7 @@
         {
           "photosPermission": "MC Mart uses your photos to set your profile picture, your refund QR code, to search by photo and to send photos in chats.",
           "savePhotosPermission": "MC Mart saves payment QR codes to your photos so you can pay from your bank app.",
-          "granularPermissions": [
-            "photo"
-          ]
+          "granularPermissions": []
         }
       ],
       [

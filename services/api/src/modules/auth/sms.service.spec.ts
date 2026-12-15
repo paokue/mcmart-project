@@ -20,6 +20,15 @@ describe('SmsService (Telbiz)', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('never sends to the store-review number', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const sms = new SmsService(
+      config({ TELBIZ_CLIENT_ID: 'id', TELBIZ_SECRETKEY: 'secret', REVIEW_PHONE: '020 9999 9999', REVIEW_OTP: '246810' }),
+    );
+    await sms.send('+8562099999999', 'code 246810');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('gets a token once, then sends with it', async () => {
     const fetch = vi
       .spyOn(globalThis, 'fetch')

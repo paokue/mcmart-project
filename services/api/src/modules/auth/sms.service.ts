@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PHONE_COUNTRY_CODE } from '@talad/shared';
 import type { Env } from '../../config/env.validation.js';
 import { authError } from './auth-errors.js';
+import { reviewLogin } from './review-login.js';
 
 const TELBIZ_API = 'https://api.telbiz.la/api/v1';
 /** Used when the token response doesn't say how long it lasts. */
@@ -34,12 +35,14 @@ export class SmsService {
   private readonly clientId: string;
   private readonly secret: string;
   private readonly production: boolean;
+  private readonly reviewPhone: string | null;
   private token: { value: string; expiresAt: number } | null = null;
 
   constructor(config: ConfigService<Env, true>) {
     this.clientId = config.get('TELBIZ_CLIENT_ID', { infer: true }) ?? '';
     this.secret = config.get('TELBIZ_SECRETKEY', { infer: true }) ?? '';
     this.production = config.get('NODE_ENV', { infer: true }) === 'production';
+    this.reviewPhone = reviewLogin(config)?.phone ?? null;
     if (!this.configured && this.production) {
       this.logger.warn('TELBIZ_CLIENT_ID / TELBIZ_SECRETKEY are not set: SMS codes are only logged, not sent');
     }
@@ -51,6 +54,8 @@ export class SmsService {
 
   /** Sends a one-time code message. Throws SMS_FAILED (503) when the gateway refuses it. */
   async send(phone: string, message: string): Promise<void> {
+    // The store-review number isn't a real phone: its code is fixed (REVIEW_OTP).
+    if (phone === this.reviewPhone) return;
     if (!this.configured) {
       this.logger.log(`SMS to ${phone}: ${message}`);
       return;

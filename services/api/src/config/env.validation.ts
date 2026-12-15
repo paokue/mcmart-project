@@ -6,6 +6,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
   MinLength,
@@ -138,6 +139,15 @@ class EnvironmentVariables {
   @IsOptional()
   @IsString()
   TELBIZ_SECRETKEY?: string;
+
+  /** Store-review test number: always gets REVIEW_OTP, no SMS sent. Both unset: off. */
+  @IsOptional()
+  @IsString()
+  REVIEW_PHONE?: string;
+
+  @IsOptional()
+  @Matches(/^\d{6}$/, { message: 'REVIEW_OTP must be 6 digits' })
+  REVIEW_OTP?: string;
 
   /** OAuth client id(s) for "Sign in with Google"; comma-separated for web + mobile. */
   @IsOptional()
