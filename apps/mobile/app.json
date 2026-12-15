@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "app.mcmart",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#0a6d17",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
